@@ -21,7 +21,10 @@
 // v4: fetch handler now bypasses Range requests (audio streaming) so HTML5
 // <audio> elements don't re-trigger plays when the cache returns a full body
 // to a Range request — was causing the "dice clatter loops a few times" bug.
-const CACHE_NAME = "monopoly-cache-v4";
+// v5: PRECACHE_URLS now includes audio (both .opus + .mp3 fallback) and the
+// 8 new player tokens added during the avatar roster expansion. Fixes the
+// "no sound / blank token" offline-first PWA regression.
+const CACHE_NAME = "monopoly-cache-v5";
 
 const PRECACHE_URLS = [
   "./",
@@ -67,7 +70,31 @@ const PRECACHE_URLS = [
   "images/Die_5.png",
   "images/Die_6.png",
   "images/icon-192.png",
-  "images/icon-512.png"
+  "images/icon-512.png",
+  // Player tokens — covers the expanded roster (locomotora/gato + 6 extras).
+  // The classic 8 sombrero/automovil/perro/barco/zapato/dedal/plancha/tren
+  // PNGs are precached elsewhere by the board renderer; only the additions
+  // are listed here so the precache stays in sync with avatarOptions.
+  "images/locomotora.png",
+  "images/gatoken.png",
+  "images/aguilatoken.png",
+  "images/beartoken.png",
+  "images/carretillatoken.png",
+  "images/fenixtoken.png",
+  "images/motocicletatoken.png",
+  "images/T-rextoken.png",
+  // Audio — both .opus (primary) and .mp3 (Safari < 14.5 fallback). Each
+  // entry is wrapped in a per-asset .catch() in the install handler below,
+  // so an .opus that fails to fetch (e.g. Chrome on a host that mistypes
+  // its MIME) won't abort the whole install — the .mp3 will still cache.
+  "audio/music-classic.opus",
+  "audio/music-classic.mp3",
+  "audio/music-nyc.opus",
+  "audio/music-nyc.mp3",
+  "audio/sfx-dice.opus",
+  "audio/sfx-dice.mp3",
+  "audio/sfx-siren.opus",
+  "audio/sfx-siren.mp3"
 ];
 
 self.addEventListener("install", function (event) {
