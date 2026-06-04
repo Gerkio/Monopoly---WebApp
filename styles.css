@@ -2701,6 +2701,16 @@ body[data-modal-open] #nextbutton {
 	pointer-events: none;
 }
 
+/* During an AI opponent's turn, the human shouldn't be able to mash
+   "Roll Dice" / "End turn" — the AI drives its own roll programmatically.
+   pointer-events:none blocks mouse + touch but NOT element.click() calls,
+   so the AI's internal nextbutton.click() still fires unimpeded. */
+body[data-await="ai"] #nextbutton {
+	opacity: 0.45;
+	pointer-events: none;
+	cursor: not-allowed;
+}
+
 #menu {
 	width: 290px;
 	height: 36px;
