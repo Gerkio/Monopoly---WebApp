@@ -1360,6 +1360,11 @@ function play() {
 	if (typeof __showTurnBanner === 'function') __showTurnBanner(p);
 	// Brief board-border flash in the new player's color.
 	if (typeof __flashBoardTurn === 'function') __flashBoardTurn(p.color);
+	// Sprint MX5 — tint the action dock with the active player's color so the
+	// whole control panel "breathes" their identity (no animation looper —
+	// the box-shadow transitions smoothly to the new variable value).
+	var __ctrlEl = document.getElementById('control');
+	if (__ctrlEl) __ctrlEl.style.setProperty('--ctrl-glow', p.color);
 	// Pulse Roll Dice while we're waiting on a human to roll; turn it off
 	// for AI turns (the AI rolls automatically, no need to draw attention).
 	// Sprint 1 (S1.3) — tint the pulse halo with the active player's color

@@ -2633,8 +2633,14 @@ body[data-await="ai"] .die {
 	display: none;
 	background: var(--surface-card);
 	border-radius: var(--radius-lg);
-	box-shadow: var(--shadow-lifted);
+	/* Layered shadow: the base shadow-lifted carries the dock depth; the
+	   second layer is tinted by --ctrl-glow (set by play() to the active
+	   player's color) so the panel softly breathes their identity. The
+	   variable transition is purely the shadow color — zero animation loop. */
+	box-shadow: var(--shadow-lifted),
+	            0 6px 22px -10px var(--ctrl-glow, transparent);
 	font-family: var(--font-ui);
+	transition: box-shadow 420ms var(--ease-out, ease);
 }
 
 /* When any modal is open, dim the dock's primary CTA so the user knows
@@ -5451,6 +5457,13 @@ input[type="button"] { position: relative; overflow: hidden; }
 	font-size: 11px;
 	line-height: 1.45;
 	scroll-behavior: smooth;
+	/* Collapse uses max-height/opacity transition — see .is-collapsed below.
+	   The 240px keeps the scroll window on tall screens predictable. */
+	max-height: 240px;
+	opacity: 1;
+	transition: max-height 320ms var(--ease-out, ease),
+	            opacity 240ms ease-out,
+	            padding 320ms var(--ease-out, ease);
 }
 /* Slim scrollbar that doesn't compete with the board's wood texture. */
 .action-history-body::-webkit-scrollbar { width: 6px; }
@@ -5498,6 +5511,14 @@ input[type="button"] { position: relative; overflow: hidden; }
 	padding: 2px 0 2px 10px;
 	color: rgba(255, 255, 255, 0.78);
 	word-break: break-word;
+	/* Entrance — every newly-appended row slides in from the left while the
+	   color-dot ::before establishes the player identity. Pure CSS so
+	   historyLog() doesn't need to set animation timers per call. */
+	animation: history-row-in 280ms var(--ease-out, ease) both;
+}
+@keyframes history-row-in {
+	0%   { opacity: 0; transform: translateX(-8px); }
+	100% { opacity: 1; transform: translateX(0); }
 }
 .history-row::before {
 	content: '';
@@ -5511,13 +5532,18 @@ input[type="button"] { position: relative; overflow: hidden; }
 	box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.30) inset;
 }
 
-/* Collapsed: header only, body hidden — width unchanged so the toggle stays
-   in the same horizontal lane the user grabbed it from. */
+/* Collapsed: header only, body collapses smoothly via max-height/opacity.
+   Width unchanged so the toggle stays in the same horizontal lane the user
+   grabbed it from. The transition pairs with .action-history-body above. */
 #action-history.is-collapsed {
 	max-height: none;
 }
 #action-history.is-collapsed .action-history-body {
-	display: none;
+	max-height: 0;
+	opacity: 0;
+	overflow: hidden;
+	padding-top: 0;
+	padding-bottom: 0;
 }
 
 @media (max-width: 900px) {
