@@ -1187,6 +1187,75 @@ function __burstConfetti(centerEl, colors) {
 }
 window.__burstConfetti = __burstConfetti;
 
+// Dust burst at the base of a die when it lands (Sprint MX3). Reuses the
+// confetti-burst-layer container pattern from __burstConfetti, but the
+// particles are small grey circles that drift up + outward instead of
+// following gravity — reads as "puff of dust" rather than confetti.
+// Honors prefers-reduced-motion (early return) like __burstConfetti.
+function __diceDustBurst(dieEl) {
+	if (!dieEl) return;
+	try {
+		if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+	} catch (e) {}
+
+	var rect = dieEl.getBoundingClientRect();
+	var ox = rect.left + rect.width / 2;
+	var oy = rect.top + rect.height * 0.95;     // base of die, not center
+
+	var layer = document.createElement('div');
+	layer.className = 'confetti-burst-layer';
+	layer.setAttribute('aria-hidden', 'true');
+	document.body.appendChild(layer);
+
+	var COUNT = 6;
+	var particles = [];
+	for (var i = 0; i < COUNT; i++) {
+		var dot = document.createElement('div');
+		dot.style.cssText =
+			'position:absolute;' +
+			'width:4px;height:4px;border-radius:50%;' +
+			'background:rgba(180,170,150,0.72);' +
+			'left:' + (ox - 2) + 'px;top:' + (oy - 2) + 'px;' +
+			'pointer-events:none;will-change:transform,opacity;';
+		layer.appendChild(dot);
+		var angle = (Math.PI * (0.7 + Math.random() * 1.6));  // upward fan (-Y biased)
+		var speed = 80 + Math.random() * 70;                  // px/s
+		particles.push({
+			el: dot,
+			x: 0, y: 0,
+			vx: Math.cos(angle) * speed,
+			vy: -Math.abs(Math.sin(angle) * speed),           // always upward
+			drag: 4.5                                          // deceleration s⁻¹
+		});
+	}
+
+	var LIFE = 340;                                            // ms
+	var startTs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+	var lastTs = startTs;
+	function frame(now) {
+		if (!now) now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+		var dt = Math.min(0.05, (now - lastTs) / 1000);
+		lastTs = now;
+		var elapsed = now - startTs;
+		var fade = Math.max(0, 1 - elapsed / LIFE);
+		for (var k = 0; k < particles.length; k++) {
+			var p = particles[k];
+			// Drag-based decay so particles slow + stop instead of arcing.
+			p.vx -= p.vx * p.drag * dt;
+			p.vy -= p.vy * p.drag * dt;
+			p.x += p.vx * dt;
+			p.y += p.vy * dt;
+			p.el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px)';
+			p.el.style.opacity = fade;
+		}
+		if (elapsed < LIFE) requestAnimationFrame(frame);
+		else if (layer.parentNode) layer.parentNode.removeChild(layer);
+	}
+	requestAnimationFrame(frame);
+	setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, LIFE + 200);
+}
+window.__diceDustBurst = __diceDustBurst;
+
 // Inline check — does playerIndex now own every property in `sq`'s color
 // group? Intentionally NOT a wrapper around ai.js helpers; the rule is
 // trivially simple and the dependency would couple celebration to AI code.

@@ -629,6 +629,17 @@ function __attachThrow(primary, partner) {
 				primary.style.transform = 'translate(' + (tx + jitterPX * easeOut) + 'px, ' + (ty + jitterPY * easeOut) + 'px) scale(' + scaleNow + ')';
 				partner.style.transform = 'translate(' + (tx + jitterSX * easeOut) + 'px, ' + (ty + jitterSY * easeOut) + 'px) scale(' + scaleNow + ')';
 
+				// Sprint MX3 — dynamic shadow tracking the cube's height. Bell curve
+				// peaks at midflight, so the shadow grows soft/wide there and tightens
+				// back on touchdown. Pure CSS-var write, no layout — compositor only.
+				var heightRatio = Math.sin(t * Math.PI);
+				var shadowSpread = 14 + heightRatio * 22;
+				var shadowOpacity = 0.50 - heightRatio * 0.28;
+				primary.style.setProperty('--shadow-spread', shadowSpread + 'px');
+				primary.style.setProperty('--shadow-opacity', String(shadowOpacity));
+				partner.style.setProperty('--shadow-spread', shadowSpread + 'px');
+				partner.style.setProperty('--shadow-opacity', String(shadowOpacity));
+
 				if (t < SETTLE_FROM) {
 					// Tumble at decaying intensity.
 					rotPX += (vy * 4) * (1 - easeOut) + 6;
@@ -671,6 +682,19 @@ function __attachThrow(primary, partner) {
 					if (typeof Sound !== 'undefined' && Sound.diceLand) Sound.diceLand();
 					// Sprint 1 (S1.4a) — short haptic tap on mobile to match the thump.
 					if (typeof __haptic === 'function') __haptic([50]);
+					// Sprint MX3 — board shake on touchdown + dust burst around each
+					// die. Both gated so they only fire when the helpers exist.
+					// __shake is gated by !walking to avoid stacking during chained
+					// auto-rolls (rare but possible with auto-roll-speed mode).
+					if (typeof __shake === 'function' && !window.GameState.walking) {
+						__shake(6, 180);
+					}
+					if (typeof __diceDustBurst === 'function') {
+						try {
+							__diceDustBurst(primary);
+							__diceDustBurst(partner);
+						} catch (e) { /* dust is decorative — never let it break the roll */ }
+					}
 					returnPairAndContinueRoll();
 				}
 			}

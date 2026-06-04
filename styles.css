@@ -3150,12 +3150,18 @@ body[data-await="human"] .qs-avatar::after { opacity: 0.85; }
 
 /* Airborne die — being thrown. Still inside its tray slot (no re-parent),
    but lifted via z-index + a beefy drop-shadow so it reads as "in the air".
-   Transitions are managed inline by the throw handler. */
+   Transitions are managed inline by the throw handler.
+   --shadow-spread and --shadow-opacity are written per-frame from the
+   flingPair() rAF loop so the shadow grows when the cube is at apex and
+   contracts on touchdown — selling the height of the arc. */
 .die.die-airborne {
 	cursor: grabbing;
 	pointer-events: none;          /* let mouse events flow to document */
-	filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.45))
-	        drop-shadow(0 6px 8px rgba(0, 0, 0, 0.3));
+	filter:
+		drop-shadow(0 calc(var(--shadow-spread, 18px) * 0.6)
+		             var(--shadow-spread, 24px)
+		             rgba(0, 0, 0, var(--shadow-opacity, 0.45)))
+		drop-shadow(0 6px 8px rgba(0, 0, 0, 0.3));
 }
 .die.die-airborne::before { opacity: 0 !important; }
 
