@@ -895,16 +895,22 @@ function Game() {
 					var revProps = [];
 					for (var ri = 0; ri < 40; ri++) revProps[ri] = -tradeObj.getProperty(ri);
 					var reversed = new Trade(tRecip, tInit, -tradeObj.getMoney(), revProps, -tradeObj.getCommunityChestJailCard(), -tradeObj.getChanceJailCard());
+					// acceptTrade() internally calls game.next() at the end when
+					// player[turn] is AI (see the if-block at the bottom of
+					// acceptTrade). The popup must NOT pass game.next as its
+					// callback — that would fire it a second time when autoMs
+					// expires, skipping the next player's turn mid-action
+					// (the "AI opponent's token plays then ends mid-turn" bug).
 					this.acceptTrade(reversed);
-					// acceptTrade did the property/cash swap; the popup just
-					// announces it. game.next resumes the engine afterwards.
-					popup("<p>" + t('popup.tradeAccepted', { recipient: tRecip.name }) + "</p>", game.next, undefined, { autoMs: 4000 });
+					popup("<p>" + t('popup.tradeAccepted', { recipient: tRecip.name }) + "</p>", undefined, undefined, { autoMs: 4000 });
 				} else if (resp instanceof Trade) {
 					// Counter-offer — keep handing it back through trade(). The
 					// terminal AI-vs-AI exit (accept/reject) will fire game.next.
 					popup("<p>" + t('popup.tradeCounter', { recipient: tRecip.name }) + "</p>", undefined, undefined, { autoMs: 3000 });
 					this.trade(resp);
 				} else {
+					// Decline: nobody called acceptTrade, so the popup is the
+					// only place game.next gets invoked. Single fire — safe.
 					popup("<p>" + t('popup.tradeDeclined', { recipient: tRecip.name }) + "</p>", game.next, undefined, { autoMs: 4000 });
 				}
 				return;
@@ -1158,10 +1164,17 @@ function Game() {
 			var tradeResponse = recipient.AI.acceptTrade(tradeObj);
 
 			if (tradeResponse === true) {
-				popup("<p>" + t('popup.tradeAccepted', { recipient: recipient.name }) + "</p>");
+				// acceptTrade() will fire game.next() when player[turn] is AI;
+				// the popup just needs to auto-close so it doesn't stay parked
+				// on top of the next player's turn.
+				popup("<p>" + t('popup.tradeAccepted', { recipient: recipient.name }) + "</p>", undefined, undefined, { autoMs: 4000 });
 				this.acceptTrade(reversedTrade);
 			} else if (tradeResponse === false) {
-				popup("<p>" + t('popup.tradeDeclined', { recipient: recipient.name }) + "</p>");
+				// Decline: acceptTrade is NOT called, so nothing else advances
+				// the turn. Without a callback the human initiator can press OK
+				// to dismiss; for AI initiators, autoMs + game.next prevents
+				// a deadlock where the AI's turn never resumes.
+				popup("<p>" + t('popup.tradeDeclined', { recipient: recipient.name }) + "</p>", initiator.human ? undefined : game.next, undefined, { autoMs: 4000 });
 				return;
 			} else if (tradeResponse instanceof Trade) {
 				popup("<p>" + t('popup.tradeCounter', { recipient: recipient.name }) + "</p>");
