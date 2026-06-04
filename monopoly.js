@@ -952,6 +952,26 @@ function land(increasedRent) {
 	var die1 = game.getDie(1);
 	var die2 = game.getDie(2);
 
+	// Sprint MX1 — event-specific cell flash. Reads p.position + tile state
+	// to dispatch one of {buy, rent, mine, card, tax} variants on top of the
+	// generic cell-landed-flash already fired by __walkPlayerSteps. Done at
+	// the very top so the visual feedback fires alongside the text alert.
+	var __cellEl = document.getElementById('cell' + p.position);
+	var __isChanceCC = (p.position === 2 || p.position === 7 || p.position === 17 ||
+	                    p.position === 22 || p.position === 33 || p.position === 36);
+	if (typeof __cellEventFx === 'function' && __cellEl) {
+		if (__isChanceCC) {
+			__cellEventFx(__cellEl, 'card');
+		} else if (p.position === 4 || p.position === 38) {
+			__cellEventFx(__cellEl, 'tax');
+		} else if (s.price !== 0 && s.owner === 0) {
+			__cellEventFx(__cellEl, 'buy');
+		} else if (s.price !== 0 && s.owner === turn) {
+			__cellEventFx(__cellEl, 'mine');
+		}
+		// Rent variant fires later (need to compute the amount first).
+	}
+
 	UI.$show("landed");
 	document.getElementById("landed").innerHTML = t('landed.youLandedOn', { place: s.name });
 	s.landcount++;
@@ -1057,6 +1077,10 @@ function land(increasedRent) {
 		addAlert(t('alert.paidRent', { player: p.name, amount: rent, owner: player[s.owner].name }));
 		if (typeof UI !== 'undefined') {
 			UI.toast(t('alert.paidRent', { player: p.name, amount: rent, owner: player[s.owner].name }), { kind: 'warning' });
+		}
+		// Sprint MX1 — rent flash (red ring) with amount-scaled board shake.
+		if (typeof __cellEventFx === 'function' && __cellEl) {
+			__cellEventFx(__cellEl, 'rent', { amount: rent });
 		}
 		p.pay(rent, s.owner);
 		player[s.owner].money += rent;

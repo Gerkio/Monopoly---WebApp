@@ -1012,6 +1012,52 @@ function __flashBoardTurn(color) {
 	setTimeout(function () { board.classList.remove('board-turn-flash'); }, 720);
 }
 
+// Event-specific cell flash. Kind ∈ {'buy', 'rent', 'mine', 'card', 'tax'}.
+// Stacks on ::after, coexisting with the generic .cell-landed-flash (::before)
+// set by __walkPlayerSteps. Auto-cleanup via animationend so repeated landings
+// on the same cell during a long game don't leak classes.
+// opts: { amount?: number — used to escalate shake intensity on big payments }.
+var __CELL_FX_KIND_CLASS = {
+	buy:   'cell-fx-buy',
+	rent:  'cell-fx-rent',
+	mine:  'cell-fx-mine',
+	card:  'cell-fx-card',
+	tax:   'cell-fx-tax'
+};
+function __cellEventFx(cellEl, kind, opts) {
+	if (!cellEl || !kind) return;
+	var cls = __CELL_FX_KIND_CLASS[kind];
+	if (!cls) return;
+	opts = opts || {};
+	// Strip any sibling cell-fx-* + retrigger by reflow.
+	Object.keys(__CELL_FX_KIND_CLASS).forEach(function (k) {
+		cellEl.classList.remove(__CELL_FX_KIND_CLASS[k]);
+	});
+	void cellEl.offsetWidth;
+	cellEl.classList.add(cls);
+
+	// Reward / penalty side effects driven by kind.
+	if (kind === 'buy' && typeof __burstConfetti === 'function') {
+		// Subtle golden burst to celebrate the opportunity (6-8 pieces).
+		try { __burstConfetti(cellEl, ['#D4AF37', '#FFEE9C', '#B8941F']); } catch (e) {}
+	}
+	if ((kind === 'rent' || kind === 'tax') && typeof __shake === 'function') {
+		var mag = (opts.amount && opts.amount >= 500) ? 6
+		        : (opts.amount && opts.amount >= 200) ? 4
+		        : 3;
+		__shake(mag, 240);
+	}
+
+	// Single-shot cleanup. ::after animation fires animationend on the cell.
+	cellEl.addEventListener('animationend', function done(e) {
+		// Filter our own keyframes only — other animations on the cell
+		// (e.g. cell-landed) would otherwise strip this class early.
+		if (e.animationName && e.animationName.indexOf('cell-fx-') !== 0) return;
+		cellEl.removeEventListener('animationend', done);
+		cellEl.classList.remove(cls);
+	});
+}
+
 // Visual celebration when a player wins. Pure DOM + CSS keyframes; auto-cleans
 // up after the longest animation finishes (~3.5 s).
 function __launchConfetti() {
