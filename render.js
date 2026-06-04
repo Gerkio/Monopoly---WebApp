@@ -753,12 +753,19 @@ function __attachThrow(primary, partner) {
 }
 
 // Rotation that places the requested face toward the camera.
-// 1=front, 2=top, 3=right, 4=left, 5=bottom, 6=back (sum of opposites = 7).
+// The CSS places face 3 at -X (left) and face 4 at +X (right) — see
+// .die-face-3 { rotateY(-90deg) } and .die-face-4 { rotateY(90deg) } in
+// styles.css. To bring face 3 (at -X) toward +Z we need rotateY(+90), and
+// to bring face 4 (at +X) we need rotateY(-90). The previous table had
+// these two swapped, which made the engine's rolled value display as the
+// opposite-face sprite (e.g. rolled 4 → shown as 3, rolled 3 → shown as 4)
+// while move math used the real engine value — the "dice show X, system
+// moved X±1" bug. 1+6=7, 2+5=7, 3+4=7 — opposites sum to 7 (now satisfied).
 var __dieFaceRot = {
 	1: { x:   0, y:    0 },
 	2: { x: -90, y:    0 },
-	3: { x:   0, y:  -90 },
-	4: { x:   0, y:   90 },
+	3: { x:   0, y:   90 },
+	4: { x:   0, y:  -90 },
 	5: { x:  90, y:    0 },
 	6: { x:   0, y:  180 }
 };
