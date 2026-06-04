@@ -166,9 +166,12 @@ function __alertIcon(text) {
 	return '•';
 }
 
-// Track per-turn group so the event log can render a sticky divider when a
-// new player starts their turn.
-var __alertLastTurn = -1;
+// Audit fix MEDIUM#4: per-turn group state lives in window.GameState so it
+// resets cleanly with the rest of the engine when a new Game() is built.
+// Was a module-scope `var __alertLastTurn = -1` which leaked between games
+// in any future "new game in-place" flow (Play Again reloads today, but
+// CI/demo paths might not). The fallback `?? -1` keeps behaviour identical
+// when GameState hasn't been initialised yet.
 
 function addAlert(alertText) {
 	var alertEl = document.getElementById("alert");
@@ -186,8 +189,10 @@ function addAlert(alertText) {
 
 	if (alertEl) {
 		// Insert a thin "Turn X — Name" divider whenever the active player changes.
-		if (turn !== __alertLastTurn && p) {
-			__alertLastTurn = turn;
+		var lastTurn = (window.GameState && typeof window.GameState.alertLastTurn === 'number')
+			? window.GameState.alertLastTurn : -1;
+		if (turn !== lastTurn && p) {
+			if (window.GameState) window.GameState.alertLastTurn = turn;
 			var sep = document.createElement('div');
 			sep.className = 'alert-turn-sep';
 			var dot = document.createElement('span');

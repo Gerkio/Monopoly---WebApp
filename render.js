@@ -259,6 +259,10 @@ function updateMoney() {
 // Per-die accumulated rotation (so each tumble continues from where it ended,
 // instead of resetting to identity and losing the spin feel).
 var __dieRot = {};
+// Audit fix LOW#2: expose so setup() can clear stale rotations from a previous
+// game without forcing a full page reload. Today Play Again reloads anyway,
+// but this future-proofs for in-place new-game flows.
+window.__resetDiceState = function () { __dieRot = {}; };
 
 function __ensureDieCube(el) {
 	if (el.querySelector('.die-cube')) return;

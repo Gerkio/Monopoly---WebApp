@@ -1481,6 +1481,10 @@ function setup() {
 	// Reset game state
 	turn = 0;
 	doublecount = 0;
+	// Audit fix LOW#2: clear accumulated dice rotations so the first roll of
+	// a fresh game starts from the default pose, not from wherever the dice
+	// happened to settle in the previous session.
+	if (typeof window.__resetDiceState === 'function') window.__resetDiceState();
 
 	// Start background music matching the chosen edition. Deferred via
 	// rAF + idle callback so the board's first paint isn't competing with
@@ -1563,6 +1567,14 @@ function setup() {
 		p.color = document.getElementById("player" + i + "color").value.toLowerCase();
 		var avEl = document.getElementById('player' + i + 'avatar');
 		p.avatar = avEl ? avEl.value : '';
+
+		// Audit fix MEDIUM#3: tear down any previous AI worker before we
+		// create a fresh one. Today Play Again uses location.reload() so this
+		// is defensive — but a future in-place new-game flow would otherwise
+		// stack one Worker thread per past AIAdaptive instance.
+		if (p.AI && typeof p.AI.terminate === 'function') {
+			try { p.AI.terminate(); } catch (e) {}
+		}
 
 		var aiLevel = document.getElementById("player" + i + "ai").value;
 		if (aiLevel === "0") {

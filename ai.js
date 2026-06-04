@@ -1422,6 +1422,18 @@ function AIAdaptive(p) {
 
 	// Exposed for tests / debugging.
 	this._currentLevel = function () { return self._level; };
+
+	// Audit fix MEDIUM#3: explicit Worker cleanup. The current Play Again
+	// path reloads the page so the worker is implicitly killed by browser
+	// teardown, but any future in-place new-game flow (CI, demos) would
+	// leak one thread per past AIAdaptive instance. setup() in monopoly.js
+	// iterates existing players and calls this before constructing fresh AIs.
+	this.terminate = function () {
+		if (__worker) {
+			try { __worker.terminate(); } catch (e) { /* already dead */ }
+			__worker = null;
+		}
+	};
 }
 AIAdaptive.count = 0;
 

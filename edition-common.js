@@ -41,6 +41,16 @@ function Card(text, action) {
 
 // Default utility text is identical across both shipped editions; either
 // edition may redefine `utiltext` after this file loads to override.
+// Audit fix LOW#4: pulled the two sentences into i18n.js (deed.utilityRent*)
+// so the deed card respects the active language instead of always rendering
+// English. The HTML scaffolding (indent + line break) stays here so a future
+// edition that wants its own copy can still drop in a plain-text override.
 function utiltext() {
-	return '&nbsp;&nbsp;&nbsp;&nbsp;If one "Utility" is owned rent is 4 times amount shown on dice.<br /><br />&nbsp;&nbsp;&nbsp;&nbsp;If both "Utilitys" are owned rent is 10 times amount shown on dice.';
+	var hasT = (typeof t === 'function');
+	var line1 = hasT ? t('deed.utilityRentSingle')
+	                 : 'If one "Utility" is owned rent is 4 times amount shown on dice.';
+	var line2 = hasT ? t('deed.utilityRentBoth')
+	                 : 'If both "Utilities" are owned rent is 10 times amount shown on dice.';
+	return '&nbsp;&nbsp;&nbsp;&nbsp;' + line1 +
+	       '<br /><br />&nbsp;&nbsp;&nbsp;&nbsp;' + line2;
 }

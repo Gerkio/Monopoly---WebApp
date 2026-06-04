@@ -147,6 +147,8 @@ var I18N = (function () {
 			'deed.mortgagedFor': 'for ${amount}',
 			'deed.mortgagedForPrefix': 'for',
 			'deed.mortgagedNote': 'Card must be turned this side up if property is mortgaged',
+			'deed.utilityRentSingle': 'If one "Utility" is owned rent is 4 times amount shown on dice.',
+			'deed.utilityRentBoth': 'If both "Utilities" are owned rent is 10 times amount shown on dice.',
 
 			// Alerts
 			'alert.landedOn': '{player} landed on {place}.',
@@ -553,6 +555,8 @@ var I18N = (function () {
 			'deed.mortgagedFor': 'por ${amount}',
 			'deed.mortgagedForPrefix': 'por',
 			'deed.mortgagedNote': 'La carta debe ponerse con este lado hacia arriba si la propiedad está hipotecada',
+			'deed.utilityRentSingle': 'Si se posee una "Compañía de Servicios" la renta es 4 veces el valor mostrado en los dados.',
+			'deed.utilityRentBoth': 'Si se poseen ambas "Compañías de Servicios" la renta es 10 veces el valor mostrado en los dados.',
 
 			'alert.landedOn': '{player} cayó en {place}.',
 			'alert.rolled': '{player} tiró {n}.',

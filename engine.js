@@ -36,6 +36,9 @@
 	window.GameState.walking             = false;
 	window.GameState.pendingBuyDecision  = false;
 	window.GameState.skipNextUpdateDice  = false;
+	// Audit fix MEDIUM#4: per-turn alert log divider tracker. -1 forces the
+	// first addAlert() of a fresh game to emit a divider for turn 1.
+	window.GameState.alertLastTurn       = -1;
 
 	var MIGRATE = {
 		__walking:              { ns: 'state',  key: 'walking' },
