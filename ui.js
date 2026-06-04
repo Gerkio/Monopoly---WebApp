@@ -646,16 +646,14 @@ var Sound = (function () {
 		samples[key] = a;
 		return a;
 	}
-	// Play a one-shot SFX. Two guards keep rapid-fire callers (AI bursts,
-	// chained turns) from making the sample sound like it's looping:
-	//
-	//  1. Per-key debounce of 120 ms — anything faster than that is dropped.
-	//     A human can't perceptually distinguish two clatters in that window
-	//     anyway, so the floor is silent UX-wise.
-	//  2. If the clip is still playing, do NOT call `currentTime = 0; play()`
-	//     again. Chrome aborts the in-flight play with AbortError and the
-	//     residual buffered tail can audibly retrigger ("loop" symptom).
-	//     Only rewind+replay when the previous play has finished or paused.
+	// Play a one-shot SFX. One guard only: a per-key debounce of 120 ms so
+	// bursty callers (AI chains, button-mashing) can't stack overlapping
+	// plays of the same clip. The earlier "skip if !paused && !ended" guard
+	// was too aggressive — for a 2-second dice sample, every roll within
+	// that 2 s window was dropped silently. The real audible-loop issue
+	// the previous guard was meant to prevent turned out to be the Service
+	// Worker mishandling Range requests (fixed in sw.js v4), so we can let
+	// `currentTime = 0; play()` restart the clip normally.
 	var __lastPlay = {};
 	function playSample(key, src, vol) {
 		if (!canPlay()) return;
@@ -665,11 +663,9 @@ var Sound = (function () {
 		__lastPlay[key] = now;
 		var a = getSample(key, src);
 		a.volume = (typeof vol === 'number') ? vol : 1.0;
-		if (a.paused || a.ended) {
-			try { a.currentTime = 0; } catch (e) {}
-			var p = a.play();
-			if (p && typeof p.catch === 'function') p.catch(function () {});
-		}
+		try { a.currentTime = 0; } catch (e) {}
+		var p = a.play();
+		if (p && typeof p.catch === 'function') p.catch(function () {});
 	}
 	// Audio files ship as both .opus (small, fast — primary) and .mp3
 	// (fallback for Safari < 14.5 / older Android browsers that can't decode
