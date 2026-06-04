@@ -1078,14 +1078,21 @@ function __cellEventFx(cellEl, kind, opts) {
 		__shake(mag, 240);
 	}
 
-	// Single-shot cleanup. ::after animation fires animationend on the cell.
-	cellEl.addEventListener('animationend', function done(e) {
-		// Filter our own keyframes only — other animations on the cell
-		// (e.g. cell-landed) would otherwise strip this class early.
-		if (e.animationName && e.animationName.indexOf('cell-fx-') !== 0) return;
-		cellEl.removeEventListener('animationend', done);
+	// Audit fix MEDIUM#1: previously the listener was added without {once}
+	// and was filtered by animationName. When sibling animations on the same
+	// cell (e.g. cell-landed) fired animationend first, the listener was
+	// kept alive — so back-to-back __cellEventFx calls could stack listeners
+	// in a transient window. Now we re-arm with {once:true} on each non-match
+	// so there's always exactly one listener associated with this call.
+	function onEnd(e) {
+		if (e.animationName && e.animationName.indexOf('cell-fx-') !== 0) {
+			// Sibling animation finished — re-arm and wait for ours.
+			cellEl.addEventListener('animationend', onEnd, { once: true });
+			return;
+		}
 		cellEl.classList.remove(cls);
-	});
+	}
+	cellEl.addEventListener('animationend', onEnd, { once: true });
 }
 
 // Visual celebration when a player wins. Pure DOM + CSS keyframes; auto-cleans

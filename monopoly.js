@@ -236,6 +236,11 @@ function gotojail() {
 	if (typeof __haptic === 'function') __haptic([300]);
 
 	p.jail = true;
+	// Audit fix HIGH#1: reset jailroll on ENTRY (not only on exit). Without
+	// this, a player who served < 3 turns previously, was released by doubles,
+	// then later re-enters jail would inherit the stale jailroll counter and
+	// be forced to pay the fine prematurely.
+	p.jailroll = 0;
 	doublecount = 0;
 
 	document.getElementById("nextbutton").value = t('ui.endTurn');
@@ -1238,7 +1243,9 @@ function _handleNormalMove(p, die1, die2) {
 	// House rule: Double GO pays $400 if you LAND EXACTLY on GO (p.position === 40).
 	if (p.position >= 40) {
 		var landedExactlyOnGo = (p.position === 40);
-		p.position -= 40;
+		// Audit fix LOW#1: defensive % 40 instead of single subtraction so
+		// any future card/rule that bumps position past 79 still wraps cleanly.
+		p.position = p.position % 40;
 		var salary = (landedExactlyOnGo && window.GameConfig.houseRules && window.GameConfig.houseRules.doubleGo) ? 400 : 200;
 		p.money += salary;
 		var key = (salary === 400) ? 'alert.doubleGo' : 'alert.collectedSalary';
@@ -1574,7 +1581,9 @@ function setup() {
 		p.money = (typeof window.GameConfig.startingCash === 'number') ? window.GameConfig.startingCash : 1500;
 		p.jail = false;
 		p.jailroll = 0;
-		p.creditor = -1;
+		// Audit fix MEDIUM#2: 0 = "no creditor / debt to bank" (consistent with
+		// the engine's bankruptcy/display checks). See Player ctor for rationale.
+		p.creditor = 0;
 		p.communityChestJailCard = false;
 		p.chanceJailCard = false;
 		p.bidding = true;

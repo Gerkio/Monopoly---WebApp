@@ -1177,7 +1177,12 @@ function Game() {
 				popup("<p>" + t('popup.tradeDeclined', { recipient: recipient.name }) + "</p>", initiator.human ? undefined : game.next, undefined, { autoMs: 4000 });
 				return;
 			} else if (tradeResponse instanceof Trade) {
-				popup("<p>" + t('popup.tradeCounter', { recipient: recipient.name }) + "</p>");
+				// Audit fix MEDIUM#5: for AI initiators the counter cascade is
+				// fully headless — the popup must auto-close (3s) so a human
+				// spectator can keep interacting. For human initiators the
+				// popup stays modal until they click OK on the new offer.
+				popup("<p>" + t('popup.tradeCounter', { recipient: recipient.name }) + "</p>",
+				      undefined, undefined, initiator.human ? undefined : { autoMs: 3000 });
 				// AI initiator + AI counter-offer: hand back to game.trade() which
 				// will resolve it headlessly via the AI-only branch. Human never
 				// sees the trade panel.

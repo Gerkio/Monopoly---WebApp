@@ -2666,8 +2666,13 @@ body[data-await="ai"] .die {
 	40%  { transform: scale(1.08); }
 	100% { transform: scale(1); }
 }
-.money-pulse-up   { color: var(--money) !important; }
-.money-pulse-down { color: var(--warning) !important; }
+/* Audit fix LOW#3: bump specificity to match `#sidepanel #pmoney` (2,0,0)
+   instead of relying on !important. Lets future theming (dark mode gradients,
+   custom palettes) layer on without triggering another !important cascade. */
+#sidepanel #pmoney.money-pulse-up,
+.money-pulse-up   { color: var(--money); }
+#sidepanel #pmoney.money-pulse-down,
+.money-pulse-down { color: var(--warning); }
 
 /* ============================================================
    Control panel (Buy / Manage / Trade tabs + alerts + quickstats + dice)

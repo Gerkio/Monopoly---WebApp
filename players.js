@@ -10,7 +10,11 @@ function Player(name, color) {
 	this.color = color;
 	this.position = 0;
 	this.money = 1500;
-	this.creditor = -1;
+	// Audit fix MEDIUM#2: 0 = "no creditor / debt to the bank". The engine's
+	// bankruptcy + display paths all check `creditor === 0` for this case;
+	// the previous -1 default fell through every check and risked accessing
+	// player[-1] (undefined) on an unforced bankruptcy.
+	this.creditor = 0;
 	this.jail = false;
 	this.jailroll = 0;
 	this.communityChestJailCard = false;
