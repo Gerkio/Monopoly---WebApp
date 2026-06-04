@@ -497,8 +497,21 @@ function popup(HTML, action, option, opts) {
 			__closeBtn.focus();
 			__closeBtn.addEventListener("click", function () {
 				__popupCancelAuto();
-				UI.$hide("popupwrap");
-				UI.$fadeOut("popupbackground", 400, restoreFocus);
+				// Sprint MX4 — for chance/CCC card popups, animate a "flip back
+				// to the deck" exit before hiding. Regular popups still hide
+				// immediately (the original behaviour).
+				var popupEl = document.getElementById("popup");
+				if (popupEl && popupEl.classList.contains("popup-card")) {
+					popupEl.classList.add("card-flip-out");
+					setTimeout(function () {
+						UI.$hide("popupwrap");
+						UI.$fadeOut("popupbackground", 400, restoreFocus);
+						popupEl.classList.remove("card-flip-out", "popup-card-staggered");
+					}, 320);
+				} else {
+					UI.$hide("popupwrap");
+					UI.$fadeOut("popupbackground", 400, restoreFocus);
+				}
 			});
 			if (action) __closeBtn.addEventListener("click", action);
 		}
@@ -701,18 +714,35 @@ function __spawnRipple(btn, e) {
 function __flashDeck(id) {
 	var el = document.getElementById(id);
 	if (!el) return;
+	// Sprint MX4 — chain a 200ms anticipation wobble BEFORE the lift so the
+	// player has a beat of "something is coming". The lift then runs as
+	// before. Clean up either class on its own animationend.
 	el.classList.remove('center-deck-flash');
-	void el.offsetWidth; // force reflow so re-adding restarts the animation
-	el.classList.add('center-deck-flash');
-	var handler = function () {
+	el.classList.remove('deck-anticipating');
+	void el.offsetWidth;
+	el.classList.add('deck-anticipating');
+	var antiEnd = function () {
+		el.classList.remove('deck-anticipating');
+		el.removeEventListener('animationend', antiEnd);
+		// Now run the lift.
 		el.classList.remove('center-deck-flash');
-		el.removeEventListener('animationend', handler);
+		void el.offsetWidth;
+		el.classList.add('center-deck-flash');
+		var liftEnd = function () {
+			el.classList.remove('center-deck-flash');
+			el.removeEventListener('animationend', liftEnd);
+		};
+		el.addEventListener('animationend', liftEnd);
+		setTimeout(function () {
+			el.classList.remove('center-deck-flash');
+			el.removeEventListener('animationend', liftEnd);
+		}, 700);
 	};
-	el.addEventListener('animationend', handler);
+	el.addEventListener('animationend', antiEnd);
+	// Safety net — if animationend never fires (tab hidden), still clean up.
 	setTimeout(function () {
-		el.classList.remove('center-deck-flash');
-		el.removeEventListener('animationend', handler);
-	}, 700);
+		if (el.classList.contains('deck-anticipating')) antiEnd();
+	}, 240);
 }
 
 // Render the houses/hotels visible on the board for one property cell.

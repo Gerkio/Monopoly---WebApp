@@ -1627,6 +1627,57 @@ html.theme-dark #cell7, html.theme-dark #cell22, html.theme-dark #cell36 {
 	100% { transform: rotate(-28deg) scale(1); }
 }
 
+/* Sprint MX4 — pre-flip anticipation. A tiny 200ms bobbing wobble runs on
+   the deck BEFORE the lift, telegraphing "something is about to happen"
+   instead of jumping straight into the lift. The base rotation of the deck
+   is -28deg so all values are offsets from that. */
+.center-deck.deck-anticipating {
+	animation: deck-anticipate 200ms cubic-bezier(.4, 0, .6, 1);
+}
+@keyframes deck-anticipate {
+	0%, 100% { transform: rotate(-28deg) translateY(0); }
+	33%      { transform: rotate(-30deg) translateY(-1px); }
+	66%      { transform: rotate(-26deg) translateY(1px); }
+}
+
+/* Sprint MX4 — text stagger on chance/CCC card. Each direct child div of
+   #popuptext (icon + title + body, in that order) fades + slides in with
+   delays that start around when the existing card-flip ends (~350ms), so
+   the user reads the lines as they emerge instead of all at once. */
+#popup.popup-card.popup-card-staggered #popuptext > div {
+	opacity: 0;
+	transform: translateY(8px);
+	animation: card-line-in 360ms cubic-bezier(.22, 1, .36, 1) forwards;
+}
+#popup.popup-card.popup-card-staggered #popuptext > div:nth-of-type(1) { animation-delay: 360ms; }
+#popup.popup-card.popup-card-staggered #popuptext > div:nth-of-type(2) { animation-delay: 440ms; }
+#popup.popup-card.popup-card-staggered #popuptext > div:nth-of-type(3) { animation-delay: 520ms; }
+@keyframes card-line-in {
+	0%   { opacity: 0; transform: translateY(8px); }
+	100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Sprint MX4 — dismiss animation: the popup card returns toward the deck
+   with a flip + scale-down + upward translate. Triggered by adding
+   .card-flip-out before the popup is hidden; the animationend listener
+   in JS finalises the hide. */
+@keyframes popup-card-flip-out {
+	0%   { transform: rotateY(0deg) scale(1) translateY(0); opacity: 1; }
+	100% { transform: rotateY(-92deg) scale(0.7) translateY(-30vh); opacity: 0; }
+}
+#popup.popup-card.card-flip-out {
+	animation: popup-card-flip-out 320ms cubic-bezier(.4, 0, .6, 1) forwards !important;
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.center-deck.deck-anticipating,
+	#popup.popup-card.popup-card-staggered #popuptext > div,
+	#popup.popup-card.card-flip-out {
+		animation-duration: 0.01ms !important;
+	}
+}
+
 /* Owner indicator bars on the outside edge of property cells */
 .cell-owner {
 	background-size: cover;

@@ -128,7 +128,9 @@ function chanceCommunityChest() {
 		__applyPopupCardOnce();
 		__flashDeck('deck-cc');
 		if (typeof Sound !== 'undefined') Sound.ding();
-		document.getElementById("popup").classList.add("popup-card");
+		// Sprint MX4 — popup-card-staggered triggers a per-child fade+slide on
+		// the icon/title/body divs after the card-flip finishes.
+		document.getElementById("popup").classList.add("popup-card", "popup-card-staggered");
 
 		communityChestCards.index++;
 
@@ -152,7 +154,9 @@ function chanceCommunityChest() {
 		__applyPopupCardOnce();
 		__flashDeck('deck-chance');
 		if (typeof Sound !== 'undefined') Sound.ding();
-		document.getElementById("popup").classList.add("popup-card");
+		// Sprint MX4 — popup-card-staggered triggers a per-child fade+slide on
+		// the icon/title/body divs after the card-flip finishes.
+		document.getElementById("popup").classList.add("popup-card", "popup-card-staggered");
 
 		chanceCards.index++;
 
