@@ -1438,19 +1438,62 @@ function __placeTokenInCell(tok, hostEl, leftPx, topPx, cellKey, duration) {
 	void tok.el.offsetWidth;
 
 	requestAnimationFrame(function () {
-		tok.el.style.transition = 'transform ' + dur + 'ms cubic-bezier(.22, .9, .25, 1)';
-		tok.el.style.transform = 'translate(0, 0)';
-		if (cellChanged) tok.el.classList.add('token-hop');
-		// Clear the inline transition after the animation so it doesn't
-		// fight future updates that might piggyback on translateZ(0).
-		setTimeout(function () {
-			tok.el.style.transition = '';
-			tok.el.style.transform = '';
-			tok.el.classList.remove('token-hop');
-		}, dur + 40);
+		if (cellChanged && dur >= 100) {
+			// Sprint MX2 — parabolic arc + anticipation. The hop is split into
+			// three phases inside a single injected @keyframes so the browser
+			// runs it on the compositor:
+			//   0–12%   anticipation (3px sink + squash 1.08/0.92)
+			//   12–55%  rise toward the midpoint (Y = midY - ARC) with a tilt
+			//   55–100% fall to origin, finishing on identity scale/rotation
+			// The keyframe is rebuilt on every call; only one token walks at a
+			// time (gated by window.GameState.walking) so there's no contention.
+			var ARC = Math.max(10, Math.min(18, Math.hypot(dx, dy) * 0.18));
+			__setHopArcKeyframes(dx, dy, ARC);
+			tok.el.style.transition = 'none';
+			tok.el.style.animation = 'token-hop-arc ' + dur + 'ms cubic-bezier(.22, .9, .25, 1) forwards';
+			tok.el.classList.add('token-hop');
+			setTimeout(function () {
+				tok.el.style.animation = '';
+				tok.el.style.transform = '';
+				tok.el.classList.remove('token-hop');
+			}, dur + 40);
+		} else {
+			// Snap path (dur=0) or no-cell-change repositioning — keep the
+			// original straight-line transition so we don't hijack teleports.
+			tok.el.style.transition = 'transform ' + dur + 'ms cubic-bezier(.22, .9, .25, 1)';
+			tok.el.style.transform = 'translate(0, 0)';
+			if (cellChanged) tok.el.classList.add('token-hop');
+			setTimeout(function () {
+				tok.el.style.transition = '';
+				tok.el.style.transform = '';
+				tok.el.classList.remove('token-hop');
+			}, dur + 40);
+		}
 	});
 
 	if (cellChanged && typeof Sound !== 'undefined') Sound.move();
+}
+
+// Singleton <style> tag that holds the injected @keyframes for the parabolic
+// hop. Rebuilt per move via __setHopArcKeyframes(); only ever holds one rule
+// since walks are serial (gated by window.GameState.walking).
+var __hopStyleEl = null;
+function __setHopArcKeyframes(dx, dy, arcH) {
+	if (!__hopStyleEl) {
+		__hopStyleEl = document.createElement('style');
+		__hopStyleEl.id = 'token-hop-arc-rules';
+		document.head.appendChild(__hopStyleEl);
+	}
+	var midX = dx * 0.5;
+	var midY = dy * 0.5 - arcH;
+	__hopStyleEl.textContent =
+		'@keyframes token-hop-arc {' +
+			'0%   { transform: translate(' + dx + 'px, ' + (dy + 3) + 'px) scale(1.08, 0.92); }' +
+			'12%  { transform: translate(' + dx + 'px, ' + dy + 'px) scale(1, 1); }' +
+			'55%  { transform: translate(' + midX + 'px, ' + midY + 'px) rotate(-4deg); }' +
+			'88%  { transform: translate(0, 2px) scale(1.04, 0.96); }' +
+			'100% { transform: translate(0, 0) scale(1, 1) rotate(0deg); }' +
+		'}';
 }
 
 // Walk the active player's token forward `steps` cells, starting from cell

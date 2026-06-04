@@ -1758,10 +1758,10 @@ html.theme-dark #cell7, html.theme-dark #cell22, html.theme-dark #cell36 {
    with a tight vertical squash. transform-origin: bottom center anchors
    the squish to the cell floor for a physical "weight-drops" feel. */
 @keyframes tok-squash {
-	0%   { transform: scaleY(1);    }
-	30%  { transform: scaleY(0.78); }
-	70%  { transform: scaleY(1.12); }
-	100% { transform: scaleY(1);    }
+	0%   { transform: scaleY(1)    perspective(280px) rotateX(0deg); }
+	30%  { transform: scaleY(0.78) perspective(280px) rotateX(-4deg); }
+	70%  { transform: scaleY(1.12) perspective(280px) rotateX(2deg); }
+	100% { transform: scaleY(1)    perspective(280px) rotateX(0deg); }
 }
 .tok-land {
 	animation: tok-squash 320ms cubic-bezier(0.22, 1, 0.36, 1);
