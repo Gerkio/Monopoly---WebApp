@@ -1036,6 +1036,17 @@ window.__startAuctionFromLanded = function () {
 	if (game && typeof game.auction === 'function') game.auction();
 };
 
+// Triggered by the "Skip" button on the landed UI when the no-auctions
+// house rule is active. With auctions disabled, the property has NOT been
+// queued (see land() — the queue add is gated by the same rule), so all
+// we need to do is release the buy-decision gate and clear the prompts.
+// The property simply stays with the bank for the rest of the game.
+window.__skipBuyAndContinue = function () {
+	UI.$hide('landed');
+	UI.$hide('buy');
+	window.GameState.pendingBuyDecision = false;
+};
+
 // Brief flash on the board frame using the active player's color.
 function __flashBoardTurn(color) {
 	var board = document.getElementById('board');

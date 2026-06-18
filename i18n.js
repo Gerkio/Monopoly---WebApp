@@ -412,6 +412,8 @@ var I18N = (function () {
 			'alert.doubleGo':     '💰 {player} landed exactly on GO — double salary ($400)!',
 			'alert.freeParkingWin': '🅿️ {player} hit the Free Parking jackpot — ${amount}!',
 			'landed.noAuctionHint': 'Tip: if you don\'t buy, the property returns to the bank.',
+			'ui.skipBuy': 'Skip',
+			'ui.skipBuyTitle': 'Decline this property — it returns to the bank.',
 			'ui.careerWins':       '🏆 {count} career wins',
 			'ui.careerWins.one':   '🏆 1 career win',
 			'ui.careerWins.other': '🏆 {count} career wins'
@@ -814,6 +816,8 @@ var I18N = (function () {
 			'alert.doubleGo':     '💰 ¡{player} cayó justo en SALIDA — salario doble ($400)!',
 			'alert.freeParkingWin': '🅿️ ¡{player} se llevó el bote de Free Parking — ${amount}!',
 			'landed.noAuctionHint': 'Tip: si no compras, la propiedad vuelve al banco.',
+			'ui.skipBuy': 'Pasar',
+			'ui.skipBuyTitle': 'Rechazar esta propiedad — vuelve al banco.',
 			'ui.careerWins':       '🏆 {count} victorias totales',
 			'ui.careerWins.one':   '🏆 1 victoria total',
 			'ui.careerWins.other': '🏆 {count} victorias totales'

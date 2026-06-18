@@ -1000,8 +1000,14 @@ function land(increasedRent) {
 			// Block Roll-Again / End-Turn until the human picks buy or auction.
 			window.GameState.pendingBuyDecision = true;
 			var noAuc = !!(window.GameConfig.houseRules && window.GameConfig.houseRules.noAuctions);
-			var auctionBtnHtml = noAuc ? '' :
-				"<input type='button' id='auctionbtn-landed' onclick='__startAuctionFromLanded();' value='" + t('ui.auctionNow') + "' title='" + t('ui.auctionNowTitle') + "'/>";
+			// With auctions enabled, the secondary action is "Auction now".
+			// With the no-auctions house rule, the secondary action is "Skip"
+			// (decline the property — it returns to the bank). Without this
+			// second button the human had no way to refuse the property, so
+			// pendingBuyDecision stayed true forever and the turn deadlocked.
+			var auctionBtnHtml = noAuc
+				? "<input type='button' id='skipbtn-landed' onclick='__skipBuyAndContinue();' value='" + t('ui.skipBuy') + "' title='" + t('ui.skipBuyTitle') + "'/>"
+				: "<input type='button' id='auctionbtn-landed' onclick='__startAuctionFromLanded();' value='" + t('ui.auctionNow') + "' title='" + t('ui.auctionNowTitle') + "'/>";
 			var hintHtml = noAuc
 				? "<div class='landed-hint'>" + t('landed.noAuctionHint') + "</div>"
 				: "<div class='landed-hint'>" + t('landed.buyOrAuctionHint') + "</div>";
