@@ -166,9 +166,12 @@ function evaluateAdaptive(state) {
 	const avgH_net = humanNet / humanCount;
 	const avgH_mn  = humanMonos / humanCount;
 	const avgH_lq  = humanLiq / humanCount;
-	const avgA_net = aiCount > 0 ? aiNet / aiCount : netWorth(state, ownIdx);
-	const avgA_mn  = aiCount > 0 ? aiMonos / aiCount : monopolyCount(state.squares, ownIdx);
-	const avgA_lq  = aiCount > 0 ? aiLiq / aiCount : liquidity(state, ownIdx);
+	// IMPROVED: compare against SELF (the active AIAdaptive), not the average
+	// of other AIs. Keeps the worker in sync with the main-thread computeScore
+	// in ai.js so escalation timing matches whether or not the worker is up.
+	const avgA_net = netWorth(state, ownIdx);
+	const avgA_mn  = monopolyCount(state.squares, ownIdx);
+	const avgA_lq  = liquidity(state, ownIdx);
 
 	const rNet  = ratioVs(avgH_net, avgA_net);
 	const rMono = ratioVs(avgH_mn + 0.5, avgA_mn + 0.5);

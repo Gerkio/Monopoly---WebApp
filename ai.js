@@ -320,6 +320,21 @@ function AIEasy(p) {
 				if (pp === p.index) continue;
 				if (__aiOwnedInGroup(pp, g) === __aiGroupSize(g) - 1 && p.money >= s.price + 40) return true;
 			}
+			// IMPROVED: light early-game defensive snipe — if an opponent
+			// already owns 1+ in a high-ROI group AND we have none, lean
+			// toward buying (60% chance) so the human can't run away with
+			// orange/red/yellow uncontested while we're "impulsive". This
+			// was the #1 reason AIEasy felt toothless in mid-game.
+			var gv = __AI_GROUP_VALUE[g] || 5;
+			if (gv >= 7 && __aiOwnedInGroup(p.index, g) === 0) {
+				for (var qp = 1; qp <= pcount; qp++) {
+					if (qp === p.index) continue;
+					if (__aiOwnedInGroup(qp, g) >= 1 && p.money >= s.price + 50) {
+						if (Math.random() < 0.60) return true;
+						break;
+					}
+				}
+			}
 		}
 		return Math.random() > 0.30;
 	};
@@ -514,8 +529,31 @@ function AINormal(p) {
 
 		if (tradeValue > 30) return true;
 		// One counter-offer if close to fair.
+		// IMPROVED: if the cash gap is sizeable (> $150) or the initiator
+		// can't cover it, also throw in our cheapest non-monopoly property
+		// as a sweetener — mirrors the AIHard pattern so AINormal stops
+		// rigidly rejecting trades that could be fair with a small swap.
 		if (tradeValue >= -60 && initiator.money > Math.abs(tradeValue) + 30) {
 			var counterMoney = money + Math.max(20, 40 - Math.round(tradeValue));
+			if (counterMoney - money > 150 || initiator.money < counterMoney) {
+				var cheapest = -1;
+				var cheapestPrice = Infinity;
+				for (var li = 0; li < 40; li++) {
+					var ls = square[li];
+					if (ls.owner !== p.index) continue;
+					if (ls.house > 0) continue;
+					if (__aiOwnsGroup(p.index, ls.groupNumber)) continue;
+					if (prop[li] !== 0) continue;
+					if (ls.price < cheapestPrice) {
+						cheapest = li;
+						cheapestPrice = ls.price;
+					}
+				}
+				if (cheapest >= 0) {
+					prop[cheapest] = -1;
+					counterMoney = Math.max(money, counterMoney - Math.round(cheapestPrice * 0.5));
+				}
+			}
 			return new Trade(initiator, recipient, counterMoney, prop,
 				tradeObj.getCommunityChestJailCard(), tradeObj.getChanceJailCard());
 		}
@@ -701,12 +739,32 @@ function AIHard(p) {
 
 	// Dynamic reserve based on biggest rent danger AND own monopoly count
 	// (more monopolies = more construction obligations).
+	// IMPROVED: scale DOWN reserve when we're losing — if the human leads us
+	// in net worth by >40%, we need to spend more aggressively, not hoard
+	// cash. Conversely, when we're ahead, ratchet reserve UP to bank wins.
 	function reserve() {
 		var owned = __aiOwnedCount(p.index);
 		var monos = __aiMonopolyCount(p.index);
 		var maxRent = __aiMaxOpponentRent(p.index);
 		var base = 100 + owned * 25 + monos * 40;
-		return Math.max(base, Math.round(maxRent * 0.8));
+		var floor = Math.max(base, Math.round(maxRent * 0.8));
+
+		// Opponent dominance factor: how much the strongest rival outweighs us.
+		var myNet = __aiNetWorth(p.index);
+		var maxOppNet = 0;
+		for (var oi = 1; oi <= pcount; oi++) {
+			if (oi === p.index) continue;
+			var opp = player[oi];
+			if (!opp || opp.bankrupt) continue;
+			var nw = __aiNetWorth(oi);
+			if (nw > maxOppNet) maxOppNet = nw;
+		}
+		var ratio = (maxOppNet > 0) ? (myNet / maxOppNet) : 1;
+		if (ratio < 0.5)      floor = Math.round(floor * 0.35); // desperate — buy almost anything
+		else if (ratio < 0.7) floor = Math.round(floor * 0.55);
+		else if (ratio < 0.9) floor = Math.round(floor * 0.80);
+		else if (ratio > 1.4) floor = Math.round(floor * 1.25); // comfortably ahead — bank cash
+		return floor;
 	}
 
 	this.buyProperty = function (index) {
@@ -734,12 +792,20 @@ function AIHard(p) {
 
 		// DEFENSIVE LV2 (anti-stripe): if an opponent already owns 1+ in this
 		// group AND we own none, buying this property OURSELVES breaks their
-		// monopoly chance. Worth it on high-ROI groups when comfortable on cash.
+		// monopoly chance.
+		// IMPROVED: relaxed the threshold from "gv >= 7 with +60 over reserve"
+		// to "gv >= 6 with +30" and additionally trigger on gv ≥ 5 when the
+		// opponent is at group_size - 1 (i.e. one buy from a monopoly).
+		// Letting a rival complete a group is far more expensive long-term
+		// than the cash sunk on a defensive snipe.
 		if (g >= 3 && __aiOwnedInGroup(p.index, g) === 0) {
 			for (var pp = 1; pp <= pcount; pp++) {
 				if (pp === p.index) continue;
-				if (__aiOwnedInGroup(pp, g) >= 1) {
-					if (gv >= 7 && p.money >= s.price + reserve() + 60) return true;
+				var oppCount = __aiOwnedInGroup(pp, g);
+				if (oppCount >= 1) {
+					var nearMono = (oppCount === __aiGroupSize(g) - 1);
+					if (gv >= 6 && p.money >= s.price + reserve() + 30) return true;
+					if (nearMono && gv >= 5 && p.money >= s.price + 20) return true;
 				}
 			}
 		}
@@ -826,6 +892,39 @@ function AIHard(p) {
 		if (tradeValue > -200 && initiator.money > Math.abs(tradeValue) + 80) {
 			var gap = 100 - Math.round(tradeValue); // how far from "+100 accept"
 			var counterMoney = money + Math.max(40, Math.min(350, gap));
+
+			// IMPROVED: when the cash adjustment alone would be > $200 OR the
+			// initiator can't actually afford it, sweeten the deal by also
+			// offering one of OUR loose properties (no monopoly, not on the
+			// board already). Picks the LOWEST-ROI loose property so we
+			// don't give away a strategic asset — mirrors AIHard's payDebt
+			// liquidation order.
+			var needCashSweetener = (counterMoney - money > 200) ||
+			                        (initiator.money < counterMoney);
+			if (needCashSweetener) {
+				var sweetener = -1;
+				var sweetenerVal = Infinity;
+				var loosePriority = [2, 3, 4, 5, 9, 10, 1, 8, 7, 6]; // ROI worst→best
+				for (var lpi = 0; lpi < loosePriority.length && sweetener < 0; lpi++) {
+					var lg = loosePriority[lpi];
+					if (__aiOwnsGroup(p.index, lg)) continue; // never break our monopoly
+					for (var li = 0; li < 40; li++) {
+						var ls = square[li];
+						if (ls.owner !== p.index) continue;
+						if (ls.groupNumber !== lg) continue;
+						if (ls.house > 0) continue;            // can't trade built properties
+						if (prop[li] !== 0) continue;          // already part of trade
+						if (ls.price < sweetenerVal) {
+							sweetener = li;
+							sweetenerVal = ls.price;
+						}
+					}
+				}
+				if (sweetener >= 0) {
+					prop[sweetener] = -1; // we give it away
+					counterMoney = Math.max(money, counterMoney - Math.round(sweetenerVal * 0.6));
+				}
+			}
 			return new Trade(initiator, recipient, counterMoney, prop,
 				tradeObj.getCommunityChestJailCard(), tradeObj.getChanceJailCard());
 		}
@@ -1006,14 +1105,36 @@ function AIHard(p) {
 	};
 
 	this.payDebt = function () {
+		// IMPROVED: peek at our token position + each opponent's owned cells
+		// within the next 12 board steps so we can avoid liquidating assets
+		// we'll need to dodge an upcoming rent. If a high-rent opponent
+		// property is on the immediate path we leave more cash in hand.
+		var threatBoost = 0;
+		var myPos = p.position;
+		for (var ahead = 1; ahead <= 12; ahead++) {
+			var probedIdx = (myPos + ahead) % 40;
+			var probed = square[probedIdx];
+			if (probed.owner !== 0 && probed.owner !== p.index && !probed.mortgage) {
+				// House-rent if built, else baserent ×2 if monopoly.
+				var rent = (probed.house > 0)
+					? probed["rent" + probed.house]
+					: (__aiOwnsGroup(probed.owner, probed.groupNumber) ? probed.baserent * 2 : probed.baserent);
+				if (rent > threatBoost) threatBoost = rent;
+			}
+		}
+
 		// 1. Sell houses on the LOWEST-ROI groups first to preserve top ones.
 		var groupOrder = [2, 3, 4, 5, 9, 10, 1, 8, 7, 6]; // worst → best
-		for (var gi = 0; gi < groupOrder.length && p.money < 0; gi++) {
+		// Cap: stop selling once we've cleared the debt PLUS a buffer sized to
+		// the rent we'd owe if we land on that incoming threat. Was previously
+		// "sell until p.money >= 0", which left zero cushion for the next hit.
+		var debtTarget = -threatBoost * 0.5; // small buffer above zero
+		for (var gi = 0; gi < groupOrder.length && p.money < debtTarget; gi++) {
 			var g = groupOrder[gi];
 			var safety = 30;
-			while (p.money < 0 && safety-- > 0) {
+			while (p.money < debtTarget && safety-- > 0) {
 				var soldAny = false;
-				for (var i = 0; i < 40 && p.money < 0; i++) {
+				for (var i = 0; i < 40 && p.money < debtTarget; i++) {
 					if (square[i].groupNumber === g && square[i].owner === p.index
 					    && square[i].house > 0 && sellHouse(i)) {
 						soldAny = true;
@@ -1030,7 +1151,7 @@ function AIHard(p) {
 			props.push({ idx: i, sortKey: square[i].price + penalty });
 		}
 		props.sort(function (a, b) { return a.sortKey - b.sortKey; });
-		for (var k = 0; k < props.length && p.money < 0; k++) mortgage(props[k].idx);
+		for (var k = 0; k < props.length && p.money < debtTarget; k++) mortgage(props[k].idx);
 	};
 
 	this.bid = function (property, currentBid) {
@@ -1048,6 +1169,19 @@ function AIHard(p) {
 		// at premium so the opponent doesn't lock the monopoly.
 		if (__aiGroupRace(p.index, g)) cap = Math.max(cap, s.price * 1.7);
 
+		// IMPROVED: IMPLICIT race — opponent owns 1+ in a high-ROI group
+		// and we own none. Was previously ignored: __aiGroupRace requires
+		// both sides to already hold ≥1. Now Hard pays up to 1.55× to keep
+		// the rival from running away with the group unchecked.
+		var implicitRace = false;
+		if (g >= 3 && __aiOwnedInGroup(p.index, g) === 0) {
+			for (var ri = 1; ri <= pcount; ri++) {
+				if (ri === p.index) continue;
+				if (__aiOwnedInGroup(ri, g) >= 1) { implicitRace = true; break; }
+			}
+		}
+		if (implicitRace && gv >= 6) cap = Math.max(cap, s.price * 1.55);
+
 		var blockBid = false;
 		for (var pp = 1; pp <= pcount; pp++) {
 			if (pp === p.index) continue;
@@ -1060,6 +1194,27 @@ function AIHard(p) {
 		if (gv >= 8) cap *= 1.25;
 		else if (gv >= 7) cap *= 1.10;
 
+		// IMPROVED: "cash-despair" mode. When we're significantly behind
+		// (net worth < 55% of the strongest opponent) AND the bid would
+		// either complete a monopoly or block one, drop the reserve floor
+		// and let cap reach 2.0× face. Losing a critical auction in a
+		// losing position is effectively game over, so a kamikaze bid is
+		// rational here.
+		var myNet = __aiNetWorth(p.index);
+		var maxOppNet = 0;
+		for (var oj = 1; oj <= pcount; oj++) {
+			if (oj === p.index) continue;
+			var pj = player[oj];
+			if (!pj || pj.bankrupt) continue;
+			var njw = __aiNetWorth(oj);
+			if (njw > maxOppNet) maxOppNet = njw;
+		}
+		var despair = (maxOppNet > 0 && myNet / maxOppNet < 0.55);
+		var canCompleteOrBlock = blockBid || __aiCompletesGroup(p.index, property);
+		if (despair && canCompleteOrBlock) {
+			cap = Math.max(cap, s.price * 2.0);
+		}
+
 		// Stepped increment: chunky bumps while well below cap, tiny bumps
 		// near the ceiling so we don't overshoot.
 		var headroom = cap - currentBid;
@@ -1067,11 +1222,14 @@ function AIHard(p) {
 		if (headroom > cap * 0.4)       increment = blockBid ? 35 + Math.random() * 55 : 22 + Math.random() * 32;
 		else if (headroom > cap * 0.15) increment = blockBid ? 18 + Math.random() * 28 : 12 + Math.random() * 18;
 		else                            increment = blockBid ? 5  + Math.random() * 10 : 3  + Math.random() * 7;
+		// IMPROVED: when losing on a critical auction, bid bigger jumps to
+		// signal commitment — gentle increments let the human ladder past us.
+		if (despair && canCompleteOrBlock) increment *= 1.4;
 		var bid = currentBid + Math.round(increment);
 		if (bid > cap) return -1;
-		// Liquidity floor: keep reserve + $40 (tighter than the old +60 —
-		// Hard accepts narrower cushion to win race / blocker auctions).
-		if (bid + reserve() + 40 > p.money) return -1;
+		// Liquidity floor — relaxed when despair + critical auction.
+		var floor = (despair && canCompleteOrBlock) ? 20 : reserve() + 40;
+		if (bid + floor > p.money) return -1;
 		return bid;
 	};
 }
@@ -1140,15 +1298,19 @@ function AIAdaptive(p) {
 
 	// Hysteresis thresholds: cross outer to enter the level, fall back through
 	// inner to leave it. Asymmetric bands prevent ping-ponging.
-	var UP_ENTER   = 1.30, UP_LEAVE   = 1.20; // Hard ↔ Normal
-	var DOWN_ENTER = 0.75, DOWN_LEAVE = 0.85; // Easy ↔ Normal
-	var WARMUP_TURNS = 3;   // was 4 — start adapting one turn sooner
-	var EVAL_EVERY   = 1;   // was 2 — re-evaluate every turn for snappier response
+	// Tightened from 1.30/0.75 → 1.15/0.85 so the adaptive scales up MUCH
+	// sooner when the human is even modestly ahead. Was the #1 reason
+	// players never saw "Hard" behaviour in practice — by the time the
+	// human reached 30% net-worth lead the game was effectively decided.
+	var UP_ENTER   = 1.15, UP_LEAVE   = 1.07; // Hard ↔ Normal
+	var DOWN_ENTER = 0.85, DOWN_LEAVE = 0.92; // Easy ↔ Normal
+	var WARMUP_TURNS = 1;   // ramp begins on the 2nd evaluated turn
+	var EVAL_EVERY   = 1;   // re-evaluate every turn for snappier response
 	// Streak bypass: if the human dominates by a wide margin (≥ STREAK_GAP)
 	// for STREAK_LEN evals in a row, skip the hysteresis lag and upgrade
 	// immediately. Same logic in reverse for collapse → Easy.
-	var STREAK_LEN = 3;
-	var STREAK_GAP = 0.18; // 18% above/below the regular bands
+	var STREAK_LEN = 2;     // was 3 — react after 2 consecutive dominant evals
+	var STREAK_GAP = 0.10;  // was 0.18 — narrower band, faster escalation
 
 	// ----- Sprint 7.1: heavy compute offloaded to Web Worker -----
 	// The worker computes the composite score off the main thread. Because
@@ -1293,9 +1455,15 @@ function AIAdaptive(p) {
 		var avgH_net = humanNet / humanCount;
 		var avgH_mn  = humanMonos / humanCount;
 		var avgH_lq  = humanLiq / humanCount;
-		var avgA_net = aiCount > 0 ? aiNet / aiCount : __aiNetWorth(p.index);
-		var avgA_mn  = aiCount > 0 ? aiMonos / aiCount : __aiMonopolyCount(p.index);
-		var avgA_lq  = aiCount > 0 ? aiLiq / aiCount : __aiLiquidity(p.index);
+		// IMPROVED: compare against SELF (this AIAdaptive), not the average of
+		// other AIs. Was the #2 reason for never escalating — with 1 human and
+		// 3 AIs, two of which might be AIEasy/Normal in 4-player setups, the
+		// "other AI" average was dragged down by weak peers, making the
+		// human's lead look smaller than it really was. Self-comparison lets
+		// AIAdaptive recognise its OWN performance gap with the human.
+		var avgA_net = __aiNetWorth(p.index);
+		var avgA_mn  = __aiMonopolyCount(p.index);
+		var avgA_lq  = __aiLiquidity(p.index);
 		var rNet  = ratioVs(avgH_net, avgA_net);
 		var rMono = ratioVs(avgH_mn + 0.5, avgA_mn + 0.5); // +0.5 smooths the 0-monopolies case
 		var rLiq  = ratioVs(avgH_lq, avgA_lq);
