@@ -380,7 +380,15 @@ function AIEasy(p) {
 		for (var i = 0; i < 40; i++) {
 			var sign = tradeObj.getProperty(i);
 			prop[i] = sign;
-			if (sign) roughValue += sign * square[i].price * 0.4;
+			// Sprint AI #3A: scale rough value by group ROI. Easy still
+			// uses a naive flat coefficient (0.4) but at least notices that
+			// the colourful middle groups are worth more than browns —
+			// browns settle around 0.24×, oranges around 0.36×. Keeps the
+			// kid-like feel without auto-handing monopolies to opponents.
+			if (sign) {
+				var gv = __AI_GROUP_VALUE[square[i].groupNumber] || 5;
+				roughValue += sign * square[i].price * 0.4 * (gv / 5);
+			}
 		}
 		// Newly-learned rule: don't gift a monopoly. Even a "kid" notices
 		// after losing once. Refuse unless overcompensated by a lot.
@@ -413,8 +421,22 @@ function AIEasy(p) {
 		}
 		// Buy ONE house on a random eligible lot per turn. Bump the cash
 		// floor to $150 so we don't auto-bankrupt on the very next rent hit.
+		// Sprint AI #3B: 70% of the time, pick from "showy" groups (orange/
+		// red/yellow = 6/7/8) when available. Kids like building on the
+		// colourful middle of the board. Falls through to full random if no
+		// showy candidates exist, so behaviour stays intact for non-colourful
+		// monopolies (brown / light blue / green / dark blue only).
 		if (candidates.length > 0) {
-			var pick = candidates[Math.floor(Math.random() * candidates.length)];
+			var pick = -1;
+			if (Math.random() < 0.70) {
+				var showy = [];
+				for (var ci = 0; ci < candidates.length; ci++) {
+					var gn = square[candidates[ci]].groupNumber;
+					if (gn === 6 || gn === 7 || gn === 8) showy.push(candidates[ci]);
+				}
+				if (showy.length > 0) pick = showy[Math.floor(Math.random() * showy.length)];
+			}
+			if (pick < 0) pick = candidates[Math.floor(Math.random() * candidates.length)];
 			if (p.money > square[pick].houseprice + 150) buyHouse(pick);
 		}
 		return false;
@@ -593,6 +615,19 @@ function AINormal(p) {
 	};
 
 	this.beforeTurn = function () {
+		// Sprint AI #2: pause building when a rival sits on a monopoly and a
+		// single landing could half-clear our cash. A casual player checks the
+		// board before doubling down — Normal now does too. We still keep
+		// building when the threat is manageable or we have a healthy buffer.
+		var maxOppRent = __aiMaxOpponentRent(p.index);
+		var oppHasMonopoly = false;
+		for (var oi = 1; oi <= pcount; oi++) {
+			if (oi === p.index) continue;
+			if (__aiMonopolyCount(oi) >= 1) { oppHasMonopoly = true; break; }
+		}
+		var pauseBuilding = oppHasMonopoly &&
+		                    p.money < Math.round(maxOppRent * 1.6) + 200;
+
 		// Build on owned groups in ROI order — orange/red/yellow first, browns last.
 		var roiOrder = [6, 7, 8, 9, 10, 5, 4, 3];
 		for (var pi = 0; pi < roiOrder.length; pi++) {
@@ -608,7 +643,8 @@ function AINormal(p) {
 				if (square[i].house < leastH) { leastH = square[i].house; leastIdx = i; }
 			}
 			if (!blocked && leastIdx >= 0 && leastH < 5 &&
-			    p.money > square[leastIdx].houseprice + 100) {
+			    p.money > square[leastIdx].houseprice + 100 &&
+			    !pauseBuilding) {
 				buyHouse(leastIdx);
 			}
 		}
@@ -623,8 +659,13 @@ function AINormal(p) {
 		return false;
 	};
 
-	var utilityForRailroadFlag = true; // pitch only once per game
-	var pitchedTo = {};                 // recipient idx → true (one pitch per opp)
+	// Sprint AI #4: replace the global one-shot flag (utilityForRailroadFlag)
+	// with a per-opponent dictionary mirroring Pitch 1's pitchedTo. The old
+	// flag burned after the first attempt and the rest of Pitch 2's code
+	// became dead branch even when the board changed (e.g. opponent A
+	// declines but opponent B later buys a railroad we could swap for).
+	var pitchedTo     = {}; // Pitch 1: recipient idx → true (one pitch per opp)
+	var pitchedUtilTo = {}; // Pitch 2: recipient idx → true (separate channel)
 	this.onLand = function () {
 		if (game.getDie(1) === game.getDie(2)) return false;
 
@@ -662,23 +703,27 @@ function AINormal(p) {
 			return true;
 		}
 
-		// Pitch 2 (legacy): utility-for-railroad swap, once per game.
-		if (!utilityForRailroadFlag) return false;
+		// Pitch 2 (legacy): utility-for-railroad swap, max one per opponent.
 		var prop2 = new Array(40).fill(0);
 		var requestedRailroad = null;
+		var railOwner = -1;
 		var offeredUtility = null;
 		var rails = [5, 15, 25, 35];
 		for (var i = 0; i < 4; i++) {
 			var s = square[rails[i]];
-			if (s.owner !== 0 && s.owner !== p.index) { requestedRailroad = rails[i]; break; }
+			if (s.owner !== 0 && s.owner !== p.index && !pitchedUtilTo[s.owner]) {
+				requestedRailroad = rails[i];
+				railOwner = s.owner;
+				break;
+			}
 		}
 		if (square[12].owner === p.index && square[28].owner !== p.index)      offeredUtility = 12;
 		else if (square[28].owner === p.index && square[12].owner !== p.index) offeredUtility = 28;
 		if (requestedRailroad && offeredUtility) {
-			utilityForRailroadFlag = false;
+			pitchedUtilTo[railOwner] = true;
 			prop2[requestedRailroad] = -1;
 			prop2[offeredUtility] = 1;
-			game.trade(new Trade(p, player[square[requestedRailroad].owner], 0, prop2, 0, 0));
+			game.trade(new Trade(p, player[railOwner], 0, prop2, 0, 0));
 			return true;
 		}
 		return false;
@@ -816,14 +861,17 @@ function AIHard(p) {
 		var gv = __AI_GROUP_VALUE[g] || 5;
 
 		// DEFENSIVE LV1: snipe if not buying lets an opponent complete their group.
+		// Sprint AI #1B: tier the snipe premium. Pure defensive snipe (opponent
+		// N-1, we own zero in the group) is a flat $30 over price. Snipe-and-
+		// race (opponent N-1 AND we already own >=1) is worth up to $70 because
+		// it both denies their monopoly AND positions us to complete it later.
 		if (g >= 3) {
+			var ourCount = __aiOwnedInGroupCached(__M, p.index, g);
 			for (var pp = 1; pp <= pcount; pp++) {
 				if (pp === p.index) continue;
 				if (__aiOwnedInGroupCached(__M, pp, g) === __aiGroupSize(g) - 1) {
-					// Always snipe — even if it dents our reserve. Letting them
-					// complete a monopoly is more expensive long-term than a
-					// thin cash cushion.
-					if (p.money >= s.price + 30) return true;
+					var snipePremium = (ourCount >= 1) ? 70 : 30;
+					if (p.money >= s.price + snipePremium) return true;
 				}
 			}
 		}
@@ -933,9 +981,13 @@ function AIHard(p) {
 		// Counter offer for a fair-ish trade. Hard now scales the ask:
 		// - Far from acceptance? Ask for big cash adjustment.
 		// - Close to acceptance? Small bump that opponent will likely accept.
-		if (tradeValue > -200 && initiator.money > Math.abs(tradeValue) + 80) {
-			var gap = 100 - Math.round(tradeValue); // how far from "+100 accept"
-			var counterMoney = money + Math.max(40, Math.min(350, gap));
+		// Sprint AI #1A: widen the counter window from -200 to -260 so Hard
+		// stops "silently refusing" trades in the stalemate band. The gap
+		// anchor drops from 100 to 80 so the requested adjustment stays
+		// realistic relative to the value gap.
+		if (tradeValue > -260 && initiator.money > Math.abs(tradeValue) + 60) {
+			var gap = 80 - Math.round(tradeValue); // how far from "+80 accept"
+			var counterMoney = money + Math.max(40, Math.min(380, gap));
 
 			// IMPROVED: when the cash adjustment alone would be > $200 OR the
 			// initiator can't actually afford it, sweeten the deal by also
@@ -1181,6 +1233,24 @@ function AIHard(p) {
 		// the rent we'd owe if we land on that incoming threat. Was previously
 		// "sell until p.money >= 0", which left zero cushion for the next hit.
 		var debtTarget = -threatBoost * 0.5; // small buffer above zero
+
+		// Sprint AI #6: structure-preserving liquidation. For small debts
+		// (gap to target < $300), do a round-robin pass selling at most ONE
+		// house from each group's most-built lot before deepening. Keeps
+		// high-value groups partially built so we can still defend with rent
+		// next turn. Larger debts fall through to the full sweep below.
+		if ((debtTarget - p.money) < 300) {
+			for (var rg = 0; rg < groupOrder.length && p.money < debtTarget; rg++) {
+				var rrG = groupOrder[rg];
+				var bestIdx = -1, mostH = 0;
+				for (var ii = 0; ii < 40; ii++) {
+					if (square[ii].groupNumber !== rrG || square[ii].owner !== p.index) continue;
+					if (square[ii].house > mostH) { mostH = square[ii].house; bestIdx = ii; }
+				}
+				if (bestIdx >= 0 && mostH > 0) sellHouse(bestIdx);
+			}
+		}
+
 		for (var gi = 0; gi < groupOrder.length && p.money < debtTarget; gi++) {
 			var g = groupOrder[gi];
 			var safety = 30;
@@ -1350,19 +1420,25 @@ function AIAdaptive(p) {
 
 	// Hysteresis thresholds: cross outer to enter the level, fall back through
 	// inner to leave it. Asymmetric bands prevent ping-ponging.
-	// Tightened from 1.30/0.75 → 1.15/0.85 so the adaptive scales up MUCH
-	// sooner when the human is even modestly ahead. Was the #1 reason
-	// players never saw "Hard" behaviour in practice — by the time the
-	// human reached 30% net-worth lead the game was effectively decided.
-	var UP_ENTER   = 1.15, UP_LEAVE   = 1.07; // Hard ↔ Normal
-	var DOWN_ENTER = 0.85, DOWN_LEAVE = 0.92; // Easy ↔ Normal
+	// Sprint AI #5: widen the bands so transitions feel decisive rather than
+	// reactive. Entry edges firm up (1.18 / 0.82) so we only escalate when
+	// the score genuinely commits, and the inner thresholds pull back (1.05 /
+	// 0.95) so once committed we don't bounce back at the slightest swing.
+	// Previously the band was 0.08 wide on Hard side and 0.07 on Easy — a
+	// 10% net-worth swing (very normal mid-game) could flip Adaptive twice
+	// in three turns. Now the floor-to-ceiling room is 0.13.
+	var UP_ENTER   = 1.18, UP_LEAVE   = 1.05; // Hard ↔ Normal
+	var DOWN_ENTER = 0.82, DOWN_LEAVE = 0.95; // Easy ↔ Normal
 	var WARMUP_TURNS = 1;   // ramp begins on the 2nd evaluated turn
 	var EVAL_EVERY   = 1;   // re-evaluate every turn for snappier response
 	// Streak bypass: if the human dominates by a wide margin (≥ STREAK_GAP)
 	// for STREAK_LEN evals in a row, skip the hysteresis lag and upgrade
 	// immediately. Same logic in reverse for collapse → Easy.
-	var STREAK_LEN = 2;     // was 3 — react after 2 consecutive dominant evals
-	var STREAK_GAP = 0.10;  // was 0.18 — narrower band, faster escalation
+	// Sprint AI #5: widen STREAK_GAP from 0.10 → 0.15. Jumping straight to
+	// Hard should feel decisive (the human is REALLY ahead), not reactive
+	// (one strong turn).
+	var STREAK_LEN = 2;
+	var STREAK_GAP = 0.15;
 
 	// ----- Sprint 7.1: heavy compute offloaded to Web Worker -----
 	// The worker computes the composite score off the main thread. Because
