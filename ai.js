@@ -270,13 +270,18 @@ function __aiCellLandingFreq(cellIdx) {
 // one opponent own properties in it, neither is complete. The next purchase
 // in that group decides who locks the monopoly out, so the AI should be
 // aggressive about buying it.
-function __aiGroupRace(playerIdx, groupNumber) {
+function __aiGroupRace(playerIdx, groupNumber, matrix) {
 	if (!groupNumber || groupNumber < 3) return false; // only color groups race
-	var mine = __aiOwnedInGroup(playerIdx, groupNumber);
+	var mine = matrix
+		? __aiOwnedInGroupCached(matrix, playerIdx, groupNumber)
+		: __aiOwnedInGroup(playerIdx, groupNumber);
 	if (mine === 0 || mine === __aiGroupSize(groupNumber)) return false;
 	for (var pp = 1; pp <= pcount; pp++) {
 		if (pp === playerIdx) continue;
-		if (__aiOwnedInGroup(pp, groupNumber) >= 1) return true;
+		var theirs = matrix
+			? __aiOwnedInGroupCached(matrix, pp, groupNumber)
+			: __aiOwnedInGroup(pp, groupNumber);
+		if (theirs >= 1) return true;
 	}
 	return false;
 }
@@ -946,7 +951,7 @@ function AIHard(p) {
 
 			if (prop[i] === 1) {
 				if (__aiCompletesGroup(p.index, i, __M)) v += sq.price * 1.4;   // big monopoly bonus
-				if (__aiGroupRace(p.index, sq.groupNumber)) v += sq.price * 0.3;
+				if (__aiGroupRace(p.index, sq.groupNumber, __M)) v += sq.price * 0.3;
 				receiving += v;
 			} else { // prop[i] === -1, we give it away
 				if (__aiCompletesGroup(initiator.index, i, __M)) v *= 1.5;       // very expensive to lose
@@ -1003,7 +1008,7 @@ function AIHard(p) {
 				var loosePriority = [2, 3, 4, 5, 9, 10, 1, 8, 7, 6]; // ROI worst→best
 				for (var lpi = 0; lpi < loosePriority.length && sweetener < 0; lpi++) {
 					var lg = loosePriority[lpi];
-					if (__aiOwnsGroup(p.index, lg)) continue; // never break our monopoly
+					if (__aiOwnsGroup(p.index, lg, __M)) continue; // never break our monopoly
 					for (var li = 0; li < 40; li++) {
 						var ls = square[li];
 						if (ls.owner !== p.index) continue;

@@ -428,9 +428,15 @@ function __attachThrow(primary, partner) {
 		var lastTs = performance.now();
 		function tick(now) {
 			if (!grabbed) { spinRAF = null; return; }
-			// Tab hidden: stop the ambient spin loop. When the tab returns
-			// the user-driven motion (mouse/touch) will restart it.
-			if (document.hidden) { spinRAF = null; return; }
+			// Tab hidden: skip the physics + DOM writes but stay in the rAF
+			// queue so the spin resumes seamlessly when the tab returns. The
+			// previous "exit + null" left grabbed dice frozen forever because
+			// nothing re-enqueued the tick on visibilitychange.
+			if (document.hidden) {
+				lastTs = now; // reset dt so the next visible frame doesn't jump
+				spinRAF = requestAnimationFrame(tick);
+				return;
+			}
 			var dt = (now - lastTs) / 16;
 			lastTs = now;
 			// Very slow ambient rotation: ~0.25°/frame, scaled by dt.
