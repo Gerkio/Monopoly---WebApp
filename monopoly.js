@@ -1530,8 +1530,13 @@ function setup() {
 			if (document.hidden) {
 				window.__visHidden = true;
 				try {
-					var m = document.getElementById('music');
-					__wasMusicPlaying = !!(m && !m.paused && !m.muted);
+					// Sound's <audio> is created via `new Audio()` inside a
+					// closure (ui.js) and never lives in the DOM, so we can't
+					// query it. Trust intent instead: if the user hasn't muted,
+					// assume the music we kicked off in setup() is playing.
+					var muted = (typeof Sound !== 'undefined' && Sound.isMuted)
+						? Sound.isMuted() : false;
+					__wasMusicPlaying = !muted;
 					if (typeof Sound !== 'undefined' && Sound.stopMusic) Sound.stopMusic();
 				} catch (e) {}
 				try { if (window.__shakeRaf) { cancelAnimationFrame(window.__shakeRaf); window.__shakeRaf = 0; } } catch (e) {}
@@ -1726,9 +1731,19 @@ function getCheckedProperty() {
 function playernumber_onchange() {
 	pcount = parseInt(document.getElementById("playernumber").value, 10);
 
-	// Sprint advanced perf #5: classList toggle (no inline style writes).
+	// Sprint advanced perf #5 (post-fix): classList toggle for the hide
+	// batch, with explicit inline clear. The previous classList-only version
+	// was broken because `.player-input { display: none }` (base CSS) means
+	// UI.$show stamps `style="display:block"` inline to win over the base
+	// rule — and `.is-hidden` (no `!important`) can't beat that inline on
+	// later dropdown changes. Clearing the inline first lets `.is-hidden`
+	// apply cleanly without resorting to !important (which would break
+	// jQuery .show()/.hide() elsewhere — see styles.css comment near .is-hidden).
 	var __piRows = document.querySelectorAll(".player-input");
-	for (var __pi = 0; __pi < __piRows.length; __pi++) __piRows[__pi].classList.add('is-hidden');
+	for (var __pi = 0; __pi < __piRows.length; __pi++) {
+		__piRows[__pi].style.display = '';
+		__piRows[__pi].classList.add('is-hidden');
+	}
 
 	for (var i = 1; i <= pcount; i++) {
 		var __pinput = document.getElementById("player" + i + "input");
