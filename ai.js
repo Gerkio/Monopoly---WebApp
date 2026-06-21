@@ -62,14 +62,21 @@ function __aiOwnedInGroup(playerIdx, g) {
 	return n;
 }
 
-function __aiOwnsGroup(playerIdx, g) {
-	return g && __aiOwnedInGroup(playerIdx, g) === __aiGroupSize(g);
+function __aiOwnsGroup(playerIdx, g, matrix) {
+	if (!g) return false;
+	var owned = matrix
+		? __aiOwnedInGroupCached(matrix, playerIdx, g)
+		: __aiOwnedInGroup(playerIdx, g);
+	return owned === __aiGroupSize(g);
 }
 
-function __aiCompletesGroup(playerIdx, propIdx) {
+function __aiCompletesGroup(playerIdx, propIdx, matrix) {
 	var g = square[propIdx].groupNumber;
 	if (!g) return false;
-	return __aiOwnedInGroup(playerIdx, g) === __aiGroupSize(g) - 1;
+	var owned = matrix
+		? __aiOwnedInGroupCached(matrix, playerIdx, g)
+		: __aiOwnedInGroup(playerIdx, g);
+	return owned === __aiGroupSize(g) - 1;
 }
 
 function __aiOwnedCount(playerIdx) {
@@ -104,9 +111,11 @@ function __aiOwnedInGroupCached(matrix, playerIdx, g) {
 // True if accepting this trade would complete a monopoly for the recipient.
 // Includes railroads (g=1) and utilities (g=2) so the AI also recognises
 // completing those sets as a meaningful payoff.
-function __aiTradeCompletesGroup(recipientIdx, tradeProp) {
+function __aiTradeCompletesGroup(recipientIdx, tradeProp, matrix) {
 	for (var g = 1; g <= 10; g++) {
-		var owned = __aiOwnedInGroup(recipientIdx, g);
+		var owned = matrix
+			? __aiOwnedInGroupCached(matrix, recipientIdx, g)
+			: __aiOwnedInGroup(recipientIdx, g);
 		var incoming = 0;
 		for (var i = 0; i < 40; i++) {
 			if (square[i].groupNumber === g && tradeProp[i] === 1) incoming++;
@@ -794,8 +803,14 @@ function AIHard(p) {
 		var s = square[index];
 		if (s.price === 0 || p.money < s.price) return false;
 
+		// Sprint advanced perf #2: build the ownership matrix ONCE and pass
+		// it to every helper that would otherwise scan all 40 squares. Each
+		// __aiOwnedInGroup call is 40 scans; here we replace up to ~20 of
+		// those per buy decision with O(1) lookups.
+		var __M = __aiBuildOwnershipMatrix();
+
 		// Always buy a monopoly-completer.
-		if (__aiCompletesGroup(p.index, index)) return true;
+		if (__aiCompletesGroup(p.index, index, __M)) return true;
 
 		var g = s.groupNumber;
 		var gv = __AI_GROUP_VALUE[g] || 5;
@@ -804,7 +819,7 @@ function AIHard(p) {
 		if (g >= 3) {
 			for (var pp = 1; pp <= pcount; pp++) {
 				if (pp === p.index) continue;
-				if (__aiOwnedInGroup(pp, g) === __aiGroupSize(g) - 1) {
+				if (__aiOwnedInGroupCached(__M, pp, g) === __aiGroupSize(g) - 1) {
 					// Always snipe — even if it dents our reserve. Letting them
 					// complete a monopoly is more expensive long-term than a
 					// thin cash cushion.
@@ -821,10 +836,10 @@ function AIHard(p) {
 		// opponent is at group_size - 1 (i.e. one buy from a monopoly).
 		// Letting a rival complete a group is far more expensive long-term
 		// than the cash sunk on a defensive snipe.
-		if (g >= 3 && __aiOwnedInGroup(p.index, g) === 0) {
+		if (g >= 3 && __aiOwnedInGroupCached(__M, p.index, g) === 0) {
 			for (var pp = 1; pp <= pcount; pp++) {
 				if (pp === p.index) continue;
-				var oppCount = __aiOwnedInGroup(pp, g);
+				var oppCount = __aiOwnedInGroupCached(__M, pp, g);
 				if (oppCount >= 1) {
 					var nearMono = (oppCount === __aiGroupSize(g) - 1);
 					if (gv >= 6 && p.money >= s.price + reserve() + 30) return true;
@@ -844,9 +859,9 @@ function AIHard(p) {
 		if (gv >= 8) rsv -= 60;   // pay more for top ROI groups
 		if (gv <= 4) rsv += 50;   // wary of low-ROI
 		// Snipe high-ROI when we own one of the group (working toward monopoly).
-		if (gv >= 8 && __aiOwnedInGroup(p.index, g) >= 1) rsv -= 40;
+		if (gv >= 8 && __aiOwnedInGroupCached(__M, p.index, g) >= 1) rsv -= 40;
 		// Railroads compound — owning 2+ is a meaningful income stream.
-		if (g === 1 && __aiOwnedInGroup(p.index, g) >= 1) rsv -= 50;
+		if (g === 1 && __aiOwnedInGroupCached(__M, p.index, g) >= 1) rsv -= 50;
 		return p.money > s.price + rsv;
 	};
 
@@ -862,6 +877,12 @@ function AIHard(p) {
 		tradeValue += 22 * tradeObj.getCommunityChestJailCard();
 		tradeValue += 22 * tradeObj.getChanceJailCard();
 
+		// Sprint advanced perf #2: build the ownership matrix ONCE for the
+		// whole evaluation. Previously the 40-cell loop below could trigger
+		// 40 × 3 = 120 helper calls × 40 scans each = ~4800 redundant scans
+		// per trade evaluated.
+		var __M = __aiBuildOwnershipMatrix();
+
 		// Track per-direction property value so we can grade the deal richly.
 		var givingAway = 0, receiving = 0;
 		for (var i = 0; i < 40; i++) {
@@ -876,12 +897,12 @@ function AIHard(p) {
 			v *= (1 + __aiCellLandingFreq(i) * 4); // ~+0.08-0.12 boost per cell
 
 			if (prop[i] === 1) {
-				if (__aiCompletesGroup(p.index, i)) v += sq.price * 1.4;   // big monopoly bonus
+				if (__aiCompletesGroup(p.index, i, __M)) v += sq.price * 1.4;   // big monopoly bonus
 				if (__aiGroupRace(p.index, sq.groupNumber)) v += sq.price * 0.3;
 				receiving += v;
 			} else { // prop[i] === -1, we give it away
-				if (__aiCompletesGroup(initiator.index, i)) v *= 1.5;       // very expensive to lose
-				if (__aiOwnsGroup(p.index, sq.groupNumber)) v *= 1.8;       // never break a monopoly
+				if (__aiCompletesGroup(initiator.index, i, __M)) v *= 1.5;       // very expensive to lose
+				if (__aiOwnsGroup(p.index, sq.groupNumber, __M)) v *= 1.8;       // never break a monopoly
 				givingAway += v;
 			}
 		}

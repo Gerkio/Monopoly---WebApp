@@ -1214,6 +1214,9 @@ function __burstConfetti(centerEl, colors) {
 
 	function frame(nowTs) {
 		if (removed) return; // safety net already cleaned us up; bail.
+		// Tab hidden: stop iterating physics. Cleanup immediately so the layer
+		// doesn't survive the visibility flip — confetti is decoration, not state.
+		if (document.hidden) { cleanup(); return; }
 		if (!nowTs) nowTs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 		var dt = Math.min(0.05, (nowTs - lastTs) / 1000); // clamp dt — tab-switch can produce a huge delta
 		lastTs = nowTs;
@@ -1302,6 +1305,8 @@ function __diceDustBurst(dieEl) {
 	}
 	function frame(now) {
 		if (removed) return;
+		// Tab hidden: cleanup and bail (same rationale as __burstConfetti).
+		if (document.hidden) { cleanup(); return; }
 		if (!now) now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 		var dt = Math.min(0.05, (now - lastTs) / 1000);
 		lastTs = now;
@@ -1994,6 +1999,14 @@ function __shake(magnitude, durationMs) {
 	}
 	var start = (window.performance && performance.now) ? performance.now() : Date.now();
 	function tick(now) {
+		// Tab hidden: reset and bail. Visibility handler also cancels the rAF
+		// id, but if a shake fires after hidden we still want to exit cleanly.
+		if (document.hidden) {
+			stage.style.setProperty('--shake-x', '0px');
+			stage.style.setProperty('--shake-y', '0px');
+			window.__shakeRaf = 0;
+			return;
+		}
 		var t = (now - start) / durationMs;
 		if (t >= 1) {
 			stage.style.setProperty('--shake-x', '0px');
@@ -2041,6 +2054,13 @@ function __zoomPulse(scale, ms) {
 	var start = (window.performance && performance.now) ? performance.now() : Date.now();
 	stage.classList.add('is-zooming');
 	function tick(now) {
+		// Tab hidden: reset and bail (same rationale as __shake).
+		if (document.hidden) {
+			stage.style.setProperty('--zoom-scale', '1');
+			stage.classList.remove('is-zooming');
+			window.__zoomRaf = 0;
+			return;
+		}
 		var t = (now - start) / ms;
 		if (t >= 1) {
 			stage.style.setProperty('--zoom-scale', '1');

@@ -777,21 +777,29 @@ function __deedHighlightCurrentRent(sq) {
 // in the special-text block already).
 function __deedDecorateSpecial(sq) {
 	__deedDecorateOwnerInfo(sq);
-	// Render the owner row inside the special variant by mirroring DOM:
-	// the special view doesn't have a deed-owner-row of its own, so we re-use
-	// the deed-special-text block by prepending a small line when owned.
+	// Sprint advanced perf #4: render the owner line into its OWN container
+	// next to deed-special-text instead of `text.innerHTML = prefix + text.innerHTML`.
+	// The previous read-after-write on the same node forced a sync layout on
+	// every deed-special open — wasteful for railroads/utilities that get
+	// hovered frequently in mid/late game.
 	var textEl = document.getElementById('deed-special-text');
-	if (!textEl || sq.owner === 0) return;
+	if (!textEl) return;
+	var ownerDiv = document.getElementById('deed-special-owner');
+	if (!ownerDiv) {
+		ownerDiv = document.createElement('div');
+		ownerDiv.id = 'deed-special-owner';
+		textEl.parentNode.insertBefore(ownerDiv, textEl);
+	}
+	if (sq.owner === 0) { ownerDiv.innerHTML = ''; return; }
 	var ownerPlayer = player[sq.owner];
-	if (!ownerPlayer) return;
+	if (!ownerPlayer) { ownerDiv.innerHTML = ''; return; }
 	var ownerLabel = (typeof t === 'function' ? t('deed.ownerLabel') : 'Owner');
 	var dotStyle = 'background:' + ownerPlayer.color + ';';
-	var prefix = '<div class="deed-owner-line deed-owner-line-inline">' +
+	ownerDiv.innerHTML = '<div class="deed-owner-line deed-owner-line-inline">' +
 		'<span class="deed-owner-dot" style="' + dotStyle + '"></span>' +
 		'<span class="deed-owner-label">' + ownerLabel + ':</span>' +
 		'<strong class="deed-owner-name">' + ownerPlayer.name + '</strong>' +
 		'</div>';
-	textEl.innerHTML = prefix + textEl.innerHTML;
 }
 
 function showdeed(property) {
@@ -1510,6 +1518,33 @@ function setup() {
 		}
 	}
 
+	// Page Visibility: pause audio + cancel decorative rAFs when the tab is
+	// hidden, then resume when it returns. Without this, the music keeps
+	// playing in background and Chrome-throttled rAF loops keep churning
+	// physics/easing at 1fps. Bound once per page lifecycle (location.reload
+	// on Play Again means we don't need teardown).
+	if (!window.__visBound) {
+		window.__visBound = true;
+		var __wasMusicPlaying = false;
+		document.addEventListener('visibilitychange', function () {
+			if (document.hidden) {
+				window.__visHidden = true;
+				try {
+					var m = document.getElementById('music');
+					__wasMusicPlaying = !!(m && !m.paused && !m.muted);
+					if (typeof Sound !== 'undefined' && Sound.stopMusic) Sound.stopMusic();
+				} catch (e) {}
+				try { if (window.__shakeRaf) { cancelAnimationFrame(window.__shakeRaf); window.__shakeRaf = 0; } } catch (e) {}
+				try { if (window.__zoomRaf)  { cancelAnimationFrame(window.__zoomRaf);  window.__zoomRaf  = 0; } } catch (e) {}
+			} else {
+				window.__visHidden = false;
+				if (__wasMusicPlaying && typeof Sound !== 'undefined' && Sound.playMusicForEdition) {
+					try { Sound.playMusicForEdition(window.GameConfig && window.GameConfig.edition); } catch (e) {}
+				}
+			}
+		});
+	}
+
 	// ----- House rules: read toggles, expose globally for game logic -----
 	function __readHouseRule(id) {
 		var el = document.getElementById(id);
@@ -1691,10 +1726,13 @@ function getCheckedProperty() {
 function playernumber_onchange() {
 	pcount = parseInt(document.getElementById("playernumber").value, 10);
 
+	// Sprint advanced perf #5: classList toggle (no inline style writes).
 	var __piRows = document.querySelectorAll(".player-input");
-	for (var __pi = 0; __pi < __piRows.length; __pi++) __piRows[__pi].style.display = "none";
+	for (var __pi = 0; __pi < __piRows.length; __pi++) __piRows[__pi].classList.add('is-hidden');
 
 	for (var i = 1; i <= pcount; i++) {
+		var __pinput = document.getElementById("player" + i + "input");
+		if (__pinput) __pinput.classList.remove('is-hidden');
 		UI.$show("player" + i + "input");
 	}
 }

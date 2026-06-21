@@ -164,10 +164,12 @@ function updateMoney() {
 	}
 	__prevMoney['turn'] = p.money;
 
-	// Batch-hide all money-bar rows via direct DOM (avoids jQuery .hide() overhead).
+	// Sprint advanced perf #5: batch-hide via classList instead of inline
+	// `style.display = "none"`. classList writes are cheaper and the browser
+	// batches them more aggressively. Restored below by removing the class.
 	var __allMoneyRows = document.querySelectorAll(".money-bar-row");
 	for (var __mr = 0; __mr < __allMoneyRows.length; __mr++) {
-		__allMoneyRows[__mr].style.display = "none";
+		__allMoneyRows[__mr].classList.add('is-hidden');
 	}
 
 	// Audit fix item-1: pre-compute net worth + owned-count per slot in ONE
@@ -212,8 +214,8 @@ function updateMoney() {
 		var prev = __prevMoney[i];
 		var rowCell = document.getElementById("p" + i + "moneybar");
 
-		// Restore default display (table-row) by clearing inline style.
-		document.getElementById("moneybarrow" + i).style.display = "";
+		// Restore visibility by removing the is-hidden class (set above).
+		document.getElementById("moneybarrow" + i).classList.remove('is-hidden');
 		rowCell.style.border = "2px solid " + p_i.color;
 		moneyEl.innerHTML = p_i.money;
 		var __mbName = document.getElementById("p" + i + "moneyname");
@@ -265,7 +267,11 @@ function updateMoney() {
 		}
 	}
 
-	if (document.getElementById("landed").innerHTML === "") {
+	// Sprint advanced perf #3: was `.innerHTML === ""` which reads the
+	// serialised HTML — a forced sync layout after the writes above.
+	// `firstChild === null` walks the DOM tree directly (no measurement).
+	var __landed = document.getElementById("landed");
+	if (__landed && __landed.firstChild === null) {
 		UI.$hide("landed");
 	}
 
@@ -422,6 +428,9 @@ function __attachThrow(primary, partner) {
 		var lastTs = performance.now();
 		function tick(now) {
 			if (!grabbed) { spinRAF = null; return; }
+			// Tab hidden: stop the ambient spin loop. When the tab returns
+			// the user-driven motion (mouse/touch) will restart it.
+			if (document.hidden) { spinRAF = null; return; }
 			var dt = (now - lastTs) / 16;
 			lastTs = now;
 			// Very slow ambient rotation: ~0.25°/frame, scaled by dt.
