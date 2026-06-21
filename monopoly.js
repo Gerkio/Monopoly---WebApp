@@ -1731,23 +1731,27 @@ function getCheckedProperty() {
 function playernumber_onchange() {
 	pcount = parseInt(document.getElementById("playernumber").value, 10);
 
-	// Sprint advanced perf #5 (post-fix): classList toggle for the hide
-	// batch, with explicit inline clear. The previous classList-only version
-	// was broken because `.player-input { display: none }` (base CSS) means
-	// UI.$show stamps `style="display:block"` inline to win over the base
-	// rule — and `.is-hidden` (no `!important`) can't beat that inline on
-	// later dropdown changes. Clearing the inline first lets `.is-hidden`
-	// apply cleanly without resorting to !important (which would break
-	// jQuery .show()/.hide() elsewhere — see styles.css comment near .is-hidden).
+	// Belt-and-suspenders hide: inline `display:none` (which always wins over
+	// inline `display:block` that UI.$show may have stamped on a previous
+	// change) PLUS the .is-hidden class as a backup. The earlier classList-
+	// only attempt failed because .player-input has `display: none` in base
+	// CSS, so UI.$show writes `style="display:block"` inline to reveal a row
+	// — and on the next dropdown change, .is-hidden (no `!important`, per the
+	// styles.css comment) couldn't beat that lingering inline. We don't add
+	// !important to .is-hidden because that would break jQuery .show()/.hide()
+	// elsewhere in the app.
 	var __piRows = document.querySelectorAll(".player-input");
 	for (var __pi = 0; __pi < __piRows.length; __pi++) {
-		__piRows[__pi].style.display = '';
+		__piRows[__pi].style.display = 'none';
 		__piRows[__pi].classList.add('is-hidden');
 	}
 
 	for (var i = 1; i <= pcount; i++) {
 		var __pinput = document.getElementById("player" + i + "input");
-		if (__pinput) __pinput.classList.remove('is-hidden');
+		if (__pinput) {
+			__pinput.classList.remove('is-hidden');
+			__pinput.style.display = ''; // clear the inline `none` we just set
+		}
 		UI.$show("player" + i + "input");
 	}
 }

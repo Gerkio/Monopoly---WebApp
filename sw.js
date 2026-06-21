@@ -24,7 +24,11 @@
 // v5: PRECACHE_URLS now includes audio (both .opus + .mp3 fallback) and the
 // 8 new player tokens added during the avatar roster expansion. Fixes the
 // "no sound / blank token" offline-first PWA regression.
-const CACHE_NAME = "monopoly-cache-v5";
+// v6: forces a fresh fetch after the perf advanced pass (commit 89e0137) and
+// the regression-fix commit (33209a6). Users were seeing stale monopoly.js
+// from cache — the player-count dropdown bug fix wasn't reaching their
+// browsers because the SW kept serving the pre-fix version cached under v5.
+const CACHE_NAME = "monopoly-cache-v6";
 
 const PRECACHE_URLS = [
   "./",
