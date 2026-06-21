@@ -346,7 +346,14 @@ function AIEasy(p) {
 	this.buyProperty = function (index) {
 		var s = square[index];
 		if (s.price === 0) return false;
-		if (p.money < s.price + 30) return false;    // tiny safety net
+		// Sprint AI2 #4: dynamic post-buy floor. The hardcoded $30 made Easy
+		// auto-bankrupt itself mid-game (buy a $180 property with $200 cash,
+		// then a $500+ hotel rent rolls in next turn). Scale by the worst
+		// rent any opponent can charge us right now, with a $50 minimum so
+		// the early game (threat ≈ 0) still respects a small safety net.
+		var __easyThreat = __aiMaxOpponentRent(p.index);
+		var __easyFloor = 50 + Math.round(__easyThreat * 0.3);
+		if (p.money < s.price + __easyFloor) return false;
 		// Impulsive: 70% chance to buy, 100% if completes a group.
 		if (__aiCompletesGroup(p.index, index)) return true;
 		// Mild defensive instinct (still naïve): if an opponent owns N-1 of
@@ -402,6 +409,19 @@ function AIEasy(p) {
 		}
 		// Slightly biased toward accepting (kids love trading cards).
 		if (roughValue > -100 && Math.random() > 0.35) return true;
+
+		// Sprint AI2 #3: naive counter. With 40% chance in the near-acceptable
+		// band, ask for a small cash bump rather than mute refusal — kids
+		// haggle. No sweetener logic (that's Normal/Hard territory); pure cash
+		// counter. Only fire if the initiator can actually afford the bump.
+		if (roughValue >= -100 && roughValue <= 30 && Math.random() < 0.40) {
+			var counterMoney = money + Math.max(15, 30 - Math.round(roughValue));
+			if (initiator.money >= counterMoney) {
+				var recipient = tradeObj.getRecipient();
+				return new Trade(initiator, recipient, counterMoney, prop,
+					tradeObj.getCommunityChestJailCard(), tradeObj.getChanceJailCard());
+			}
+		}
 		return false;
 	};
 
@@ -653,12 +673,18 @@ function AINormal(p) {
 				buyHouse(leastIdx);
 			}
 		}
-		// Unmortgage when comfortable (200+ surplus over cost).
-		for (var i = 39; i >= 0; i--) {
-			var s = square[i];
-			if (s.owner === p.index && s.mortgage &&
-			    p.money > Math.round(s.price * 0.55) + 200) {
-				unmortgage(i);
+		// Sprint AI2 #5: ROI-ordered unmortgage. Same pattern Hard uses — when
+		// both Pink and Orange are mortgaged and cash allows lifting one, the
+		// previous 39→0 scan could pick Pink first (lower ROI). The new order
+		// prioritises orange/red/yellow → railroads → green/blue → low-ROI.
+		var unmortgageOrder = [6, 7, 8, 9, 10, 5, 4, 3, 1, 2];
+		for (var umi = 0; umi < unmortgageOrder.length; umi++) {
+			var ug = unmortgageOrder[umi];
+			for (var i = 0; i < 40; i++) {
+				var s = square[i];
+				if (s.groupNumber !== ug) continue;
+				if (s.owner !== p.index || !s.mortgage) continue;
+				if (p.money > Math.round(s.price * 0.55) + 200) unmortgage(i);
 			}
 		}
 		return false;
@@ -915,6 +941,24 @@ function AIHard(p) {
 		if (gv >= 8 && __aiOwnedInGroupCached(__M, p.index, g) >= 1) rsv -= 40;
 		// Railroads compound — owning 2+ is a meaningful income stream.
 		if (g === 1 && __aiOwnedInGroupCached(__M, p.index, g) >= 1) rsv -= 50;
+
+		// Sprint AI2 #1: despair parity with bid(). When we're significantly
+		// behind (net < 55% of strongest rival) and the property is high-value
+		// (gv >= 6), collapse the reserve floor. Without this, Hard was
+		// aggressive in auctions on the same property but timid when it landed
+		// directly — a visible inconsistency to the human player.
+		var myNet2 = __aiNetWorth(p.index);
+		var maxOppNet2 = 0;
+		for (var di = 1; di <= pcount; di++) {
+			if (di === p.index) continue;
+			var dp = player[di];
+			if (!dp || dp.bankrupt) continue;
+			var dnw = __aiNetWorth(di);
+			if (dnw > maxOppNet2) maxOppNet2 = dnw;
+		}
+		var despair2 = (maxOppNet2 > 0 && myNet2 / maxOppNet2 < 0.55);
+		if (despair2 && gv >= 6) rsv = Math.max(0, Math.round(rsv * 0.3));
+
 		return p.money > s.price + rsv;
 	};
 
@@ -1006,9 +1050,21 @@ function AIHard(p) {
 				var sweetener = -1;
 				var sweetenerVal = Infinity;
 				var loosePriority = [2, 3, 4, 5, 9, 10, 1, 8, 7, 6]; // ROI worst→best
+				// Sprint AI2 #6: don't sweeten with a piece that completes the
+				// INITIATOR's own monopoly. Detect their N-1 groups once before
+				// the loop and treat them as forbidden sweetener territory.
+				// Without this, Hard could literally hand the human the last
+				// property of a near-complete monopoly as part of a counter.
+				var initiatorNearGroups = {};
+				for (var ng = 3; ng <= 10; ng++) {
+					if (__aiOwnedInGroupCached(__M, initiator.index, ng) === __aiGroupSize(ng) - 1) {
+						initiatorNearGroups[ng] = true;
+					}
+				}
 				for (var lpi = 0; lpi < loosePriority.length && sweetener < 0; lpi++) {
 					var lg = loosePriority[lpi];
 					if (__aiOwnsGroup(p.index, lg, __M)) continue; // never break our monopoly
+					if (initiatorNearGroups[lg]) continue;          // never complete THEIR monopoly
 					for (var li = 0; li < 40; li++) {
 						var ls = square[li];
 						if (ls.owner !== p.index) continue;
@@ -1339,7 +1395,13 @@ function AIHard(p) {
 		var despair = (maxOppNet > 0 && myNet / maxOppNet < 0.55);
 		var canCompleteOrBlock = blockBid || __aiCompletesGroup(p.index, property);
 		if (despair && canCompleteOrBlock) {
-			cap = Math.max(cap, s.price * 2.0);
+			// Sprint AI2 #2: liquidity guard. The previous unbounded 2× cap
+			// could push Hard to zero cash on a single auction, then a routine
+			// rent would bankrupt it. Cap at the smaller of (2× face) and
+			// (cash - $80 minimum buffer), but never below s.price so the
+			// despair boost never reduces the existing base cap.
+			var liquidityCap = Math.max(s.price, p.money - 80);
+			cap = Math.max(cap, Math.min(s.price * 2.0, liquidityCap));
 		}
 
 		// Stepped increment: chunky bumps while well below cap, tiny bumps

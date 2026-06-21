@@ -28,7 +28,11 @@
 // the regression-fix commit (33209a6). Users were seeing stale monopoly.js
 // from cache — the player-count dropdown bug fix wasn't reaching their
 // browsers because the SW kept serving the pre-fix version cached under v5.
-const CACHE_NAME = "monopoly-cache-v6";
+// v7: AI sprint 2 — 6 intelligence tweaks to ai.js (Hard despair parity in
+// buyProperty + bid liquidity guard, Easy counter-offers + dynamic floor,
+// Normal ROI-ordered unmortgage, Hard sweetener guard against gifting
+// opponent monopolies). Bumping forces the new ai.js to land cleanly.
+const CACHE_NAME = "monopoly-cache-v7";
 
 const PRECACHE_URLS = [
   "./",
