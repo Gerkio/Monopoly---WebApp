@@ -78,6 +78,29 @@ function __aiOwnedCount(playerIdx) {
 	return n;
 }
 
+// Audit fix item-2: build an ownership matrix in ONE pass over the 40
+// squares. matrix[playerIdx][groupNum] = count. Callers that loop over
+// (player × group) combinations can hit it as an O(1) lookup instead of
+// scanning all 40 squares each time. The matrix is only valid for the
+// duration of a single AI decision (a buy/trade/build mutates state and
+// invalidates it), so callers build it fresh at the start of beforeTurn()
+// or any other multi-decision entry point.
+function __aiBuildOwnershipMatrix() {
+	var m = {};
+	for (var i = 0; i < 40; i++) {
+		var sq = square[i];
+		var owner = sq.owner;
+		if (!owner) continue;
+		if (!m[owner]) m[owner] = {};
+		var g = sq.groupNumber;
+		m[owner][g] = (m[owner][g] || 0) + 1;
+	}
+	return m;
+}
+function __aiOwnedInGroupCached(matrix, playerIdx, g) {
+	return (matrix[playerIdx] && matrix[playerIdx][g]) || 0;
+}
+
 // True if accepting this trade would complete a monopoly for the recipient.
 // Includes railroads (g=1) and utilities (g=2) so the AI also recognises
 // completing those sets as a meaningful payoff.
@@ -1017,10 +1040,17 @@ function AIHard(p) {
 
 	function __pitchTradeIfWorthwhile() {
 		__turnsSinceStart++;
+		// Audit fix item-2: build ownership matrix once at the top of this
+		// function. Every __aiOwnedInGroup call inside the nested loops below
+		// is now an O(1) lookup instead of a 40-square scan. Before this
+		// commit, a single pitch evaluation could be 10×(__aiOwnedInGroup) +
+		// 10×(missing scan) + 10×(offering scan) + 1×(fallback scan) = ~1240
+		// square accesses per AIHard turn.
+		var __M = __aiBuildOwnershipMatrix();
 		var pitchOrder = [6, 7, 8, 1, 9, 10, 5, 4, 3, 2];
 		for (var pi = 0; pi < pitchOrder.length; pi++) {
 			var myG = pitchOrder[pi];
-			var mine = __aiOwnedInGroup(p.index, myG);
+			var mine = __aiOwnedInGroupCached(__M, p.index, myG);
 			if (mine === 0 || mine === __aiGroupSize(myG)) continue;
 			if (__aiGroupSize(myG) - mine !== 1) continue;
 
@@ -1040,7 +1070,7 @@ function AIHard(p) {
 			// Try first to sweeten with a property that COMPLETES the opponent's group.
 			var offering = -1;
 			for (var theirG = 1; theirG <= 10; theirG++) {
-				if (__aiOwnedInGroup(ownerIdx, theirG) !== __aiGroupSize(theirG) - 1) continue;
+				if (__aiOwnedInGroupCached(__M, ownerIdx, theirG) !== __aiGroupSize(theirG) - 1) continue;
 				for (var i = 0; i < 40; i++) {
 					if (square[i].groupNumber === theirG && square[i].owner === p.index &&
 					    square[i].house === 0 && square[i].hotel === 0 && !square[i].mortgage) {
@@ -1054,7 +1084,8 @@ function AIHard(p) {
 				for (var i = 0; i < 40; i++) {
 					var sq = square[i];
 					if (sq.owner !== p.index || sq.house > 0 || sq.hotel > 0 || sq.mortgage) continue;
-					if (__aiOwnsGroup(p.index, sq.groupNumber)) continue;
+					// Check monopoly via the cached matrix: own count === group size.
+					if (__aiOwnedInGroupCached(__M, p.index, sq.groupNumber) === __aiGroupSize(sq.groupNumber)) continue;
 					offering = i; break;
 				}
 			}

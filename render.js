@@ -82,9 +82,16 @@ function __computeNetWorth(slot) {
 }
 
 // Computes 1-based rank by net worth (1 = richest). Ties get the same rank.
-function __computeRanks() {
+// Accepts an optional pre-computed netWorth array (indexed by slot) so the
+// caller can avoid recomputing all 40 squares twice when it already has the
+// values. The legacy no-arg form is preserved for callers that don't have
+// the cache handy.
+function __computeRanks(nwCache) {
 	var worths = [];
-	for (var i = 1; i <= pcount; i++) worths.push({ slot: i, w: __computeNetWorth(i) });
+	for (var i = 1; i <= pcount; i++) {
+		var w = (nwCache && typeof nwCache[i] === 'number') ? nwCache[i] : __computeNetWorth(i);
+		worths.push({ slot: i, w: w });
+	}
 	worths.sort(function (a, b) { return b.w - a.w; });
 	var ranks = {};
 	var lastW = null, lastRank = 0;
@@ -163,16 +170,39 @@ function updateMoney() {
 		__allMoneyRows[__mr].style.display = "none";
 	}
 
+	// Audit fix item-1: pre-compute net worth + owned-count per slot in ONE
+	// pass over the 40 squares. Before this commit, updateMoney() scanned all
+	// 40 squares 3× per player (via __computeRanks → __computeNetWorth, the
+	// maxNw loop below, and the owned-count loop in the main row loop). On a
+	// 4-player game that was 480 scans per call × ~5 calls per turn × N turns,
+	// the dominant cost path. Now it's a single 40-cell scan per slot.
+	var nwCache = [];
+	var ownedCache = [];
+	for (var slot = 1; slot <= pcount; slot++) {
+		var pp = player[slot];
+		var nw = (pp ? pp.money : 0);
+		var owned = 0;
+		for (var sqi = 0; sqi < 40; sqi++) {
+			var sq = square[sqi];
+			if (sq.owner !== slot) continue;
+			owned++;
+			nw += sq.mortgage ? Math.round(sq.price * 0.5) : sq.price;
+			if (sq.house) nw += sq.house * (sq.houseprice || 0);
+			if (sq.hotel) nw += 5 * (sq.houseprice || 0);
+		}
+		nwCache[slot] = nw;
+		ownedCache[slot] = owned;
+	}
+
 	// Rank players by net worth so each row can show its position (1°/2°/...).
-	var ranks = __computeRanks();
+	var ranks = __computeRanks(nwCache);
 	var rankSuffix = ['', 'st', 'nd', 'rd']; // EN; ES uses degree symbol
 	var lang = (typeof I18N !== 'undefined' && I18N.get) ? I18N.get() : 'en';
 
 	// Compute max net worth so each row's bar fills relative to the leader.
 	var maxNw = 0;
 	for (var nwi = 1; nwi <= pcount; nwi++) {
-		var nwVal = __computeNetWorth(nwi);
-		if (nwVal > maxNw) maxNw = nwVal;
+		if (nwCache[nwi] > maxNw) maxNw = nwCache[nwi];
 	}
 	if (maxNw <= 0) maxNw = 1; // avoid div-by-zero
 
@@ -216,11 +246,11 @@ function updateMoney() {
 			meta.rankEl.textContent = rankTxt;
 			meta.rankEl.className = 'mb-rank mb-rank-' + r;
 
-			var nw = __computeNetWorth(i);
-			var owned = 0;
-			for (var pi = 0; pi < 40; pi++) {
-				if (square[pi].owner === i) owned++;
-			}
+			// Audit fix item-1: reuse the cached values from the pre-pass at
+			// the top of updateMoney() instead of scanning 40 squares twice
+			// more per player.
+			var nw = nwCache[i];
+			var owned = ownedCache[i];
 			meta.statsEl.innerHTML =
 				'<span class="mb-prop" title="' + (typeof t === 'function' ? t('mb.propsTitle') : 'Properties owned') + '">' +
 					'<span class="mb-prop-icon">▢</span>' + owned +
@@ -853,6 +883,14 @@ function updateDice() {
 	}
 }
 
+// Audit fix item-3: track the last-rendered owner per cell so we can skip
+// the style writes when nothing changed. Before this commit, updateOwned()
+// touched .style.display + .style.backgroundColor + .title on all 40 cell-
+// owner indicators every call (~3-4 calls per turn), which thrashed layout
+// recalc even when the board hadn't changed. Now we only mutate the 0-5
+// cells whose owner actually flipped since last call.
+var __lastCellOwner = null;
+
 function updateOwned() {
 	var p = player[turn];
 	var checkedproperty = getCheckedProperty();
@@ -867,6 +905,8 @@ function updateOwned() {
 	var houseParts = [];
 	var sq;
 
+	if (!__lastCellOwner) __lastCellOwner = new Array(40);
+
 	// Single pass over all 40 squares:
 	//  1) update cell-owner indicator display via pure DOM (CSS default = display:none),
 	//  2) build owned-property table rows for the active turn.
@@ -874,14 +914,20 @@ function updateOwned() {
 		sq = square[i];
 
 		if (sq.groupNumber) {
-			var currentCellOwner = document.getElementById("cell" + i + "owner");
-			if (sq.owner > 0) {
-				currentCellOwner.style.display = "block";
-				currentCellOwner.style.backgroundColor = player[sq.owner].color;
-				currentCellOwner.title = player[sq.owner].name;
-			} else {
-				// Clear inline display so CSS default (.cell-owner { display: none }) applies.
-				currentCellOwner.style.display = "";
+			// Diff against last-rendered owner — skip style writes when stale.
+			if (__lastCellOwner[i] !== sq.owner) {
+				var currentCellOwner = document.getElementById("cell" + i + "owner");
+				if (currentCellOwner) {
+					if (sq.owner > 0) {
+						currentCellOwner.style.display = "block";
+						currentCellOwner.style.backgroundColor = player[sq.owner].color;
+						currentCellOwner.title = player[sq.owner].name;
+					} else {
+						// Clear inline display so CSS default (.cell-owner { display: none }) applies.
+						currentCellOwner.style.display = "";
+					}
+				}
+				__lastCellOwner[i] = sq.owner;
 			}
 		}
 

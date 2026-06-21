@@ -226,17 +226,15 @@ function addAlert(alertText) {
 		alertEl.scrollTop = alertEl.scrollHeight;
 	}
 
-	if (p && !p.human && p.AI) {
-		// alertList is preserved for legacy AI internals; the visible UI is
-		// now the action-history panel above, not the old popup recap.
-		p.AI.alertList += "<div>" + I18N.escape(alertText) + "</div>";
-		try {
-			var maxChars = 8192;
-			if (p.AI.alertList.length > maxChars) {
-				p.AI.alertList = p.AI.alertList.slice(-maxChars);
-			}
-		} catch (e) { /* defensive: alertList missing on AI mock */ }
-	}
+	// Audit fix item-5: previously the AI recap popup read p.AI.alertList to
+	// build its body, so addAlert() accumulated escaped HTML there with a +=
+	// concat. The popup was retired several sprints ago in favour of the
+	// persistent #action-history panel (UI.historyLog above), so nothing
+	// reads alertList any more. Dropping the per-call concat removes O(n²)
+	// string churn that scaled with both turn count AND alerts-per-turn —
+	// the largest silent CPU drag in long AI-heavy games. The property still
+	// exists on each AI instance (init'd to "" in the ctors) and is reset to
+	// "" in several engine paths; both stay as no-op compatibility shims.
 }
 
 // =====================================================================
@@ -1202,8 +1200,20 @@ function __burstConfetti(centerEl, colors) {
 	var LIFE        = 2500;  // ms — auto-remove
 	var startTs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 	var lastTs = startTs;
+	// Audit fix item-4: shared "removed" flag so the rAF loop and the safety
+	// setTimeout don't both try to detach the layer. Previously, when a tab
+	// was backgrounded mid-burst, rAF throttled, the setTimeout fired and
+	// detached the layer, and then the rAF loop resumed and kept iterating
+	// over particles until elapsed > LIFE — wasted work + closures held alive.
+	var removed = false;
+	function cleanup() {
+		if (removed) return;
+		removed = true;
+		if (layer.parentNode) layer.parentNode.removeChild(layer);
+	}
 
 	function frame(nowTs) {
+		if (removed) return; // safety net already cleaned us up; bail.
 		if (!nowTs) nowTs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 		var dt = Math.min(0.05, (nowTs - lastTs) / 1000); // clamp dt — tab-switch can produce a huge delta
 		lastTs = nowTs;
@@ -1228,15 +1238,13 @@ function __burstConfetti(centerEl, colors) {
 		if (elapsed < LIFE) {
 			requestAnimationFrame(frame);
 		} else {
-			if (layer.parentNode) layer.parentNode.removeChild(layer);
+			cleanup();
 		}
 	}
 	requestAnimationFrame(frame);
 
 	// Hard safety net in case rAF stalls (background tab, etc.).
-	setTimeout(function () {
-		if (layer.parentNode) layer.parentNode.removeChild(layer);
-	}, LIFE + 500);
+	setTimeout(cleanup, LIFE + 500);
 }
 window.__burstConfetti = __burstConfetti;
 
@@ -1285,7 +1293,15 @@ function __diceDustBurst(dieEl) {
 	var LIFE = 340;                                            // ms
 	var startTs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 	var lastTs = startTs;
+	// Audit fix item-4: shared cleanup flag (same pattern as __burstConfetti).
+	var removed = false;
+	function cleanup() {
+		if (removed) return;
+		removed = true;
+		if (layer.parentNode) layer.parentNode.removeChild(layer);
+	}
 	function frame(now) {
+		if (removed) return;
 		if (!now) now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
 		var dt = Math.min(0.05, (now - lastTs) / 1000);
 		lastTs = now;
@@ -1302,10 +1318,10 @@ function __diceDustBurst(dieEl) {
 			p.el.style.opacity = fade;
 		}
 		if (elapsed < LIFE) requestAnimationFrame(frame);
-		else if (layer.parentNode) layer.parentNode.removeChild(layer);
+		else cleanup();
 	}
 	requestAnimationFrame(frame);
-	setTimeout(function () { if (layer.parentNode) layer.parentNode.removeChild(layer); }, LIFE + 200);
+	setTimeout(cleanup, LIFE + 200);
 }
 window.__diceDustBurst = __diceDustBurst;
 
