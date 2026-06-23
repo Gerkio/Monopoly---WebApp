@@ -1483,9 +1483,18 @@ function play() {
 	if (__turnArrow) __turnArrow.style.display = "";
 
 	if (!p.human) {
-		if (!p.AI.beforeTurn()) {
-			game.next();
-		}
+		// Sprint architectural #1 (light pass): defer the AI's beforeTurn
+		// decision by one tick so the browser can paint the just-completed
+		// turn-change UI (active arrow, money bar, dice reset) BEFORE the
+		// AI starts its build / unmortgage / pitch sequence on the main
+		// thread. setTimeout(0) is enough for the paint cycle to commit;
+		// without it the AI's compute joins the same task as the turn-
+		// change render and the user sees a stutter.
+		setTimeout(function () {
+			if (!p.AI.beforeTurn()) {
+				game.next();
+			}
+		}, 0);
 	}
 }
 
