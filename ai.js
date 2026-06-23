@@ -54,6 +54,27 @@ function __aiGroupSize(g) {
 	return 3;
 }
 
+// ---------------------------------------------------------------
+// Per-decision memoization cache (Sprint perf 4 — long-game crash fix).
+// __aiNetWorth and __aiMaxOpponentRent each cost O(40) per call. Hot
+// paths like AIHard.reserve() invoke __aiNetWorth pcount+1 times AND
+// reserve() itself is called 5+ times per AI turn (buyProperty, bid,
+// acceptTrade, payDebt, pitch). In a 100-turn game with 4 AIs the
+// repeated work compounds into millions of scans + GC pressure, which
+// is the visible "long-game freeze".
+//
+// Strategy: cache results keyed by playerIdx, cleared at the start of
+// every AI hook (beforeTurn / buyProperty / bid / acceptTrade / onLand
+// / payDebt / postBail). A single hook is short enough that the state
+// is effectively stable for its duration — staleness inside payDebt
+// after a sellHouse is bounded to ~$200 worth of net-worth drift,
+// which doesn't materially shift the heuristics.
+var __aiTurnCache = { nw: {}, maxRent: {} };
+function __aiInvalidateTurnCache() {
+	__aiTurnCache.nw = {};
+	__aiTurnCache.maxRent = {};
+}
+
 function __aiOwnedInGroup(playerIdx, g) {
 	var n = 0;
 	for (var i = 0; i < 40; i++) {
@@ -148,6 +169,9 @@ function __aiTradeGivesOpponentMonopoly(initiatorIdx, tradeProp) {
 // Returns the highest single-cell rent any opponent currently threatens.
 // Used by Hard to decide whether to stay in jail (rent danger).
 function __aiMaxOpponentRent(playerIdx) {
+	if (__aiTurnCache.maxRent[playerIdx] !== undefined) {
+		return __aiTurnCache.maxRent[playerIdx];
+	}
 	// Railroad rent scales 25/50/100/200 by owner's count; utilities use a
 	// dice multiplier (~7 avg) of 4× or 10× by owner's count. Compute counts
 	// per opponent once.
@@ -178,6 +202,7 @@ function __aiMaxOpponentRent(playerIdx) {
 		}
 		if (rent > max) max = rent;
 	}
+	__aiTurnCache.maxRent[playerIdx] = max;
 	return max;
 }
 
@@ -344,6 +369,7 @@ function AIEasy(p) {
 	p.name = __pickAIName();
 
 	this.buyProperty = function (index) {
+		__aiInvalidateTurnCache();
 		var s = square[index];
 		if (s.price === 0) return false;
 		// Sprint AI2 #4: dynamic post-buy floor. The hardcoded $30 made Easy
@@ -354,15 +380,19 @@ function AIEasy(p) {
 		var __easyThreat = __aiMaxOpponentRent(p.index);
 		var __easyFloor = 50 + Math.round(__easyThreat * 0.3);
 		if (p.money < s.price + __easyFloor) return false;
+		// Sprint perf 4: matrix once per decision. Each __aiOwnedInGroup
+		// without matrix scans 40 squares; in a 4-player loop that's 160
+		// scans per check. The matrix lookup is O(1).
+		var __M = __aiBuildOwnershipMatrix();
 		// Impulsive: 70% chance to buy, 100% if completes a group.
-		if (__aiCompletesGroup(p.index, index)) return true;
+		if (__aiCompletesGroup(p.index, index, __M)) return true;
 		// Mild defensive instinct (still naïve): if an opponent owns N-1 of
 		// this group, sniping it for ~free is too tempting to pass up.
 		var g = s.groupNumber;
 		if (g >= 3) {
 			for (var pp = 1; pp <= pcount; pp++) {
 				if (pp === p.index) continue;
-				if (__aiOwnedInGroup(pp, g) === __aiGroupSize(g) - 1 && p.money >= s.price + 40) return true;
+				if (__aiOwnedInGroupCached(__M, pp, g) === __aiGroupSize(g) - 1 && p.money >= s.price + 40) return true;
 			}
 			// IMPROVED: light early-game defensive snipe — if an opponent
 			// already owns 1+ in a high-ROI group AND we have none, lean
@@ -370,10 +400,10 @@ function AIEasy(p) {
 			// orange/red/yellow uncontested while we're "impulsive". This
 			// was the #1 reason AIEasy felt toothless in mid-game.
 			var gv = __AI_GROUP_VALUE[g] || 5;
-			if (gv >= 7 && __aiOwnedInGroup(p.index, g) === 0) {
+			if (gv >= 7 && __aiOwnedInGroupCached(__M, p.index, g) === 0) {
 				for (var qp = 1; qp <= pcount; qp++) {
 					if (qp === p.index) continue;
-					if (__aiOwnedInGroup(qp, g) >= 1 && p.money >= s.price + 50) {
+					if (__aiOwnedInGroupCached(__M, qp, g) >= 1 && p.money >= s.price + 50) {
 						if (Math.random() < 0.60) return true;
 						break;
 					}
@@ -384,6 +414,7 @@ function AIEasy(p) {
 	};
 
 	this.acceptTrade = function (tradeObj) {
+		__aiInvalidateTurnCache();
 		// Naive: mostly looks at money + rough property value.
 		var money = tradeObj.getMoney();
 		var initiator = tradeObj.getInitiator();
@@ -426,6 +457,7 @@ function AIEasy(p) {
 	};
 
 	this.beforeTurn = function () {
+		__aiInvalidateTurnCache();
 		// Random building on owned monopolies — only when comfortable cash.
 		// No ROI consideration: picks any lot in any owned group.
 		if (p.money < 250) return false;
@@ -476,6 +508,7 @@ function AIEasy(p) {
 	};
 
 	this.payDebt = function () {
+		__aiInvalidateTurnCache();
 		// Slightly less panicked: mortgage LOOSE props (not part of any
 		// monopoly) before touching grouped ones. Easy still doesn't sort
 		// by price/ROI — just preserves what little structure it has.
@@ -517,6 +550,7 @@ function AIEasy(p) {
 	};
 
 	this.bid = function (property, currentBid) {
+		__aiInvalidateTurnCache();
 		var s = square[property];
 		// Easy is hesitant — small increments, exits at ~80% of price.
 		var bid = currentBid + 10;
@@ -556,17 +590,20 @@ function AINormal(p) {
 	}
 
 	this.buyProperty = function (index) {
+		__aiInvalidateTurnCache();
 		var s = square[index];
 		if (s.price === 0 || p.money < s.price) return false;
+		// Sprint perf 4: matrix once per decision (same pattern Hard uses).
+		var __M = __aiBuildOwnershipMatrix();
 		// Always buy a monopoly-completer if affordable.
-		if (__aiCompletesGroup(p.index, index)) return p.money >= s.price + 20;
+		if (__aiCompletesGroup(p.index, index, __M)) return p.money >= s.price + 20;
 		// Defensive block: snipe a property that would complete an opponent's
 		// monopoly. Casual players notice this kind of threat.
 		var g = s.groupNumber;
 		if (g >= 3) {
 			for (var pp = 1; pp <= pcount; pp++) {
 				if (pp === p.index) continue;
-				if (__aiOwnedInGroup(pp, g) === __aiGroupSize(g) - 1 && p.money >= s.price + 30) return true;
+				if (__aiOwnedInGroupCached(__M, pp, g) === __aiGroupSize(g) - 1 && p.money >= s.price + 30) return true;
 			}
 		}
 		// Otherwise, respect the cash reserve.
@@ -578,6 +615,7 @@ function AINormal(p) {
 	};
 
 	this.acceptTrade = function (tradeObj) {
+		__aiInvalidateTurnCache();
 		var tradeValue = 0;
 		var money = tradeObj.getMoney();
 		var initiator = tradeObj.getInitiator();
@@ -640,6 +678,7 @@ function AINormal(p) {
 	};
 
 	this.beforeTurn = function () {
+		__aiInvalidateTurnCache();
 		// Sprint AI #2: pause building when a rival sits on a monopoly and a
 		// single landing could half-clear our cash. A casual player checks the
 		// board before doubling down — Normal now does too. We still keep
@@ -698,6 +737,7 @@ function AINormal(p) {
 	var pitchedTo     = {}; // Pitch 1: recipient idx → true (one pitch per opp)
 	var pitchedUtilTo = {}; // Pitch 2: recipient idx → true (separate channel)
 	this.onLand = function () {
+		__aiInvalidateTurnCache();
 		if (game.getDie(1) === game.getDie(2)) return false;
 
 		// Pitch 1: trade a property we own for one that completes a group of ours.
@@ -761,6 +801,7 @@ function AINormal(p) {
 	};
 
 	this.postBail = function () {
+		__aiInvalidateTurnCache();
 		// Stay in jail when the board is dangerous: high rent threat AND
 		// either a jail card or healthy cash. Last roll always pays out.
 		if (p.jailroll === 2) return true;
@@ -774,6 +815,7 @@ function AINormal(p) {
 	};
 
 	this.payDebt = function () {
+		__aiInvalidateTurnCache();
 		// 1. Mortgage cheapest-first.
 		var props = [];
 		for (var i = 0; i < 40; i++) {
@@ -801,6 +843,7 @@ function AINormal(p) {
 	};
 
 	this.bid = function (property, currentBid) {
+		__aiInvalidateTurnCache();
 		var s = square[property];
 		var ceiling = s.price * 1.1;
 		if (__aiCompletesGroup(p.index, property)) ceiling = s.price * 1.6;
@@ -876,6 +919,7 @@ function AIHard(p) {
 	}
 
 	this.buyProperty = function (index) {
+		__aiInvalidateTurnCache();
 		var s = square[index];
 		if (s.price === 0 || p.money < s.price) return false;
 
@@ -963,6 +1007,7 @@ function AIHard(p) {
 	};
 
 	this.acceptTrade = function (tradeObj) {
+		__aiInvalidateTurnCache();
 		var money = tradeObj.getMoney();
 		var initiator = tradeObj.getInitiator();
 		var recipient = tradeObj.getRecipient();
@@ -1089,6 +1134,7 @@ function AIHard(p) {
 	};
 
 	this.beforeTurn = function () {
+		__aiInvalidateTurnCache();
 		var activePlayers = __aiActivePlayerCount();
 		var multiplayer = activePlayers >= 4;
 		var endgame = activePlayers === 2;
@@ -1248,6 +1294,7 @@ function AIHard(p) {
 	}
 
 	this.onLand = function () {
+		__aiInvalidateTurnCache();
 		// onLand can still trigger an opportunistic pitch — same helper as
 		// beforeTurn so cooldown is shared. Useful when we just landed on
 		// (and bought) the second-to-last property of a group.
@@ -1255,6 +1302,7 @@ function AIHard(p) {
 	};
 
 	this.postBail = function () {
+		__aiInvalidateTurnCache();
 		// Late-game with built-up opponents → stay in jail to avoid rent hits.
 		var maxRent = __aiMaxOpponentRent(p.index);
 		var dangerous = maxRent >= 200;
@@ -1270,6 +1318,7 @@ function AIHard(p) {
 	};
 
 	this.payDebt = function () {
+		__aiInvalidateTurnCache();
 		// IMPROVED: peek at our token position + each opponent's owned cells
 		// within the next 12 board steps so we can avoid liquidating assets
 		// we'll need to dodge an upcoming rent. If a high-rent opponent
@@ -1338,6 +1387,7 @@ function AIHard(p) {
 	};
 
 	this.bid = function (property, currentBid) {
+		__aiInvalidateTurnCache();
 		var s = square[property];
 		var g = s.groupNumber;
 		var gv = __AI_GROUP_VALUE[g] || 5;
@@ -1450,7 +1500,10 @@ AIHard.count = 0;
 //  transitions to the console.
 // ============================================================
 function __aiNetWorth(playerIdx) {
-	if (!player[playerIdx]) return 0;
+	if (__aiTurnCache.nw[playerIdx] !== undefined) {
+		return __aiTurnCache.nw[playerIdx];
+	}
+	if (!player[playerIdx]) { __aiTurnCache.nw[playerIdx] = 0; return 0; }
 	var net = player[playerIdx].money;
 	for (var i = 0; i < 40; i++) {
 		var sq = square[i];
@@ -1461,6 +1514,7 @@ function __aiNetWorth(playerIdx) {
 	}
 	if (player[playerIdx].communityChestJailCard) net += 25;
 	if (player[playerIdx].chanceJailCard)         net += 25;
+	__aiTurnCache.nw[playerIdx] = net;
 	return net;
 }
 
@@ -1775,6 +1829,7 @@ function AIAdaptive(p) {
 	this.bid         = function (i, b){ return active().bid(i, b); };
 
 	this.beforeTurn = function () {
+		__aiInvalidateTurnCache();
 		turnCount++;
 		// Warmup: don't even sample until the board has some state.
 		if (turnCount > WARMUP_TURNS && (turnCount % EVAL_EVERY === 0)) {

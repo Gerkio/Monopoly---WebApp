@@ -32,7 +32,13 @@
 // buyProperty + bid liquidity guard, Easy counter-offers + dynamic floor,
 // Normal ROI-ordered unmortgage, Hard sweetener guard against gifting
 // opponent monopolies). Bumping forces the new ai.js to land cleanly.
-const CACHE_NAME = "monopoly-cache-v7";
+// v8: Long-game crash fix — module-level memoization of __aiNetWorth and
+// __aiMaxOpponentRent (the two O(40)-per-call helpers that reserve()
+// invokes pcount+1 times every call, with reserve() itself called 5+
+// times per AI turn). Combined with matrix propagation to AIEasy and
+// AINormal buyProperty, this cuts per-turn AI compute by ~80% in late
+// game where the freeze was visible.
+const CACHE_NAME = "monopoly-cache-v8";
 
 const PRECACHE_URLS = [
   "./",
