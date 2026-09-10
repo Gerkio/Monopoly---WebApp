@@ -35,6 +35,8 @@ var harness = require('../harness.js');
         rep.check('buy prompt visible on Baltic', promptOpen);
         var gateEngaged = await page.cdp.eval("!!window.GameState.pendingBuyDecision");
         rep.check('roll gate engaged for human buy decision', gateEngaged);
+        var turnLocked = await page.cdp.eval("!!window.GameState.turnLocked");
+        rep.check('turn flow locked while the buy decision is unresolved', turnLocked);
 
         // Click Buy.
         await page.cdp.eval(

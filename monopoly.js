@@ -901,6 +901,7 @@ function buy() {
 	}
 	// Decision was taken (success OR not-enough-cash) — release the roll gate.
 	window.GameState.pendingBuyDecision = false;
+	window.GameState.turnLocked = false;
 }
 
 function mortgage(index) {
@@ -1007,6 +1008,7 @@ function land(increasedRent) {
 		} else {
 			// Block Roll-Again / End-Turn until the human picks buy or auction.
 			window.GameState.pendingBuyDecision = true;
+			window.GameState.turnLocked = true;
 			var noAuc = !!(window.GameConfig.houseRules && window.GameConfig.houseRules.noAuctions);
 			// With auctions enabled, the secondary action is "Auction now".
 			// With the no-auctions house rule, the secondary action is "Skip"

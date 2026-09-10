@@ -1031,6 +1031,7 @@ window.__startAuctionFromLanded = function () {
 	UI.$hide('landed');
 	UI.$hide('buy');
 	window.GameState.pendingBuyDecision = false;
+	window.GameState.turnLocked = false;
 	if (game && typeof game.auction === 'function') game.auction();
 };
 
@@ -1043,6 +1044,7 @@ window.__skipBuyAndContinue = function () {
 	UI.$hide('landed');
 	UI.$hide('buy');
 	window.GameState.pendingBuyDecision = false;
+	window.GameState.turnLocked = false;
 };
 
 // Brief flash on the board frame using the active player's color.

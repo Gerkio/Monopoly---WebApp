@@ -35,6 +35,7 @@
 	window.GameState.freeParkingPot      = 0;
 	window.GameState.walking             = false;
 	window.GameState.pendingBuyDecision  = false;
+	window.GameState.turnLocked          = false;
 	window.GameState.skipNextUpdateDice  = false;
 	// Audit fix MEDIUM#4: per-turn alert log divider tracker. -1 forces the
 	// first addAlert() of a fresh game to emit a divider for turn 1.
@@ -106,7 +107,7 @@ function Game() {
 		// impatient enough to mash Space mid-animation can fire roll() before
 		// the previous turn's land() resolves, corrupting p.position.
 		if (window.GameState.walking) return;
-		if (window.GameState.pendingBuyDecision) return;
+		if (window.GameState.pendingBuyDecision || window.GameState.turnLocked) return;
 		// `p` used to leak in as an implicit global from updatePosition's
 		// `p = player[turn]` (no var). When updatePosition was rewritten with
 		// local-only state for the new token layer, the leak disappeared and
@@ -164,6 +165,7 @@ function Game() {
 		UI.$hide("popupbackground");
 		UI.$hide("popupwrap");
 		window.GameState.pendingBuyDecision = false;
+		window.GameState.turnLocked = false;
 
 		if (!game.auction()) {
 			play();
