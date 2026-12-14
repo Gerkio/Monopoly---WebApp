@@ -15,6 +15,7 @@ function Player(name, color) {
 	// the previous -1 default fell through every check and risked accessing
 	// player[-1] (undefined) on an unforced bankruptcy.
 	this.creditor = 0;
+	this.bankrupt = false;
 	this.jail = false;
 	this.jailroll = 0;
 	this.communityChestJailCard = false;
@@ -101,4 +102,12 @@ function __shuffle(arr) {
 		var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
 	}
 	return arr;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+	module.exports = {
+		Player: Player,
+		Trade: Trade,
+		__shuffle: __shuffle
+	};
 }

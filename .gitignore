@@ -18,3 +18,5 @@ Thumbs.db
 
 # Smoke-test screenshots/snapshots (tools/snapshots/ — content varies per run).
 tools/snapshots/
+node_modules/
+dist/

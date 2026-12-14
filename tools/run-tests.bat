@@ -3,6 +3,12 @@ REM Run every test in tools\tests\*.js sequentially. Exit non-zero on any FAIL.
 setlocal enabledelayedexpansion
 
 set FAILED=0
+
+echo.
+echo === unit-tests ===
+node "%~dp0unit-tests.js"
+if errorlevel 1 set /a FAILED+=1
+
 for %%F in ("%~dp0tests\*.js") do (
     echo.
     echo === %%~nF ===

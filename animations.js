@@ -59,6 +59,7 @@ function __renderQuickStats(p) {
 		topLine.className = 'qs-name-row';
 		var name = document.createElement('span');
 		name.id = 'pname';
+		name.textContent = p.name;
 		topLine.appendChild(name);
 		info.appendChild(topLine);
 
@@ -314,6 +315,9 @@ function __confirmAuctionExit() {
 			UI.$fadeIn('popupbackground', 200);
 			UI.$show('popupwrap');
 			__renderAuctionBidders();
+			if (typeof window.__wireAuctionBidInput === 'function') {
+				window.__wireAuctionBidInput(document.getElementById('bid'));
+			}
 		});
 	}
 }
@@ -444,7 +448,7 @@ function popup(HTML, action, option, opts) {
 	// Each popup() invocation starts from the default entrance animation.
 	// Callers (chanceCommunityChest) opt into the card-flip variant by adding
 	// .popup-card AFTER popup() returns.
-	document.getElementById("popup").classList.remove("popup-card");
+	document.getElementById("popup").classList.remove("popup-card","card-flip-out","popup-card-staggered","auction-popup");
 	document.getElementById("popuptext").innerHTML = HTML;
 	document.getElementById("popup").style.width = "";   // let CSS sizing rule rule
 	document.getElementById("popup").style.top = "0px";
@@ -499,6 +503,8 @@ function popup(HTML, action, option, opts) {
 		if (__closeBtn) {
 			__closeBtn.focus();
 			__closeBtn.addEventListener("click", function () {
+				if (__closeBtn.disabled) return;
+				__closeBtn.disabled = true;
 				__popupCancelAuto();
 				// Sprint MX4 — for chance/CCC card popups, animate a "flip back
 				// to the deck" exit before hiding. Regular popups still hide
@@ -507,6 +513,7 @@ function popup(HTML, action, option, opts) {
 				if (popupEl && popupEl.classList.contains("popup-card")) {
 					popupEl.classList.add("card-flip-out");
 					setTimeout(function () {
+						if (!__closeBtn.isConnected) return;
 						UI.$hide("popupwrap");
 						UI.$fadeOut("popupbackground", 400, restoreFocus);
 						popupEl.classList.remove("card-flip-out", "popup-card-staggered");
@@ -516,7 +523,7 @@ function popup(HTML, action, option, opts) {
 					UI.$fadeOut("popupbackground", 400, restoreFocus);
 				}
 			});
-			if (action) __closeBtn.addEventListener("click", action);
+			if (action) __closeBtn.addEventListener("click", action, {once:true});
 		}
 
 	}
@@ -524,6 +531,7 @@ function popup(HTML, action, option, opts) {
 	// Show using animation.
 	UI.$fadeIn("popupbackground", 400, function () {
 		UI.$show("popupwrap");
+		document.querySelector('#popuptext #bid, #popupyes, #popupclose')?.focus();
 	});
 
 	// === Auto-accept timer ===
@@ -715,6 +723,7 @@ function __spawnRipple(btn, e) {
 // Adds the .center-deck-flash class, removes it on animationend so the
 // CSS keyframe can re-trigger on subsequent draws.
 function __flashDeck(id) {
+	window.City?.event('card', player[turn], id);
 	var el = document.getElementById(id);
 	if (!el) return;
 	// Sprint MX4 — chain a 200ms anticipation wobble BEFORE the lift so the
@@ -785,6 +794,7 @@ function __updateMortgagedVisual(propIdx) {
 // then drops every active player's token into GO. Runs once per game.
 // ===========================================================================
 function __playGameIntro() {
+	if (window.City?.active) return;
 	var stage = document.getElementById('game-stage');
 	var board = document.getElementById('board');
 	if (!stage || !board) return;
@@ -919,7 +929,7 @@ function __animateRentFlight(fromSlot, toSlot, amount) {
 	var toRow = document.getElementById('p' + toSlot + 'moneybar');
 	if (!fromTok || !fromTok.el || !toRow) return;
 
-	var fromRect = fromTok.el.getBoundingClientRect();
+	var fromRect = window.City?.active ? document.getElementById('p' + fromSlot + 'moneybar').getBoundingClientRect() : fromTok.el.getBoundingClientRect();
 	var toRect   = toRow.getBoundingClientRect();
 	if (!fromRect.width || !toRect.width) return;
 
@@ -1032,6 +1042,9 @@ window.__startAuctionFromLanded = function () {
 	UI.$hide('buy');
 	window.GameState.pendingBuyDecision = false;
 	window.GameState.turnLocked = false;
+	if (typeof player !== 'undefined' && player[turn] && typeof game !== 'undefined') {
+		game.addPropertyToAuctionQueue(player[turn].position);
+	}
 	if (game && typeof game.auction === 'function') game.auction();
 };
 
@@ -1141,6 +1154,7 @@ function __launchConfetti() {
 // particle count on mobile/low-core devices.
 // ============================================================
 function __burstConfetti(centerEl, colors) {
+	if (window.City?.active && centerEl?.closest('#board')) return;
 	if (!centerEl) return;
 	// Reduced-motion users get no confetti at all — the deal is they
 	// don't see fireworks, the game still gives them the audio/toast.
@@ -1348,6 +1362,7 @@ function __completesColorGroupNow(sq, playerIndex) {
 // Full-screen victory overlay. Replaces the bare popup that announced the winner.
 // Triggered from game.eliminatePlayer when pcount drops to 1.
 function __showVictory(winner) {
+	window.City?.event('win', winner);
 	if (!winner) return;
 	var existing = document.getElementById('victory-overlay');
 	if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
@@ -1483,6 +1498,7 @@ function __showVictory(winner) {
 // their money-bar row collapses. Called by eliminatePlayer BEFORE the DOM
 // reshuffles, so we can grab the right elements first.
 function __animateEliminate(playerSlot) {
+	window.City?.event('out', player[playerSlot]);
 	var tok = __tokens && __tokens[playerSlot];
 	if (tok && tok.el) {
 		tok.el.classList.remove('token-active');
@@ -1547,6 +1563,9 @@ function __placeTokenInCell(tok, hostEl, leftPx, topPx, cellKey, duration) {
 	if (tok.el.parentNode !== hostEl) {
 		hostEl.appendChild(tok.el);
 	}
+	if (typeof tok.el.getAnimations === 'function') {
+		tok.el.getAnimations().forEach(function (a) { a.cancel(); });
+	}
 	tok.el.style.left = leftPx + 'px';
 	tok.el.style.top  = topPx + 'px';
 
@@ -1570,41 +1589,29 @@ function __placeTokenInCell(tok, hostEl, leftPx, topPx, cellKey, duration) {
 	var dy = (oldRect.top  - newRect.top)  / scale;
 	if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
 
-	tok.el.style.animation = 'none';
-	tok.el.style.transition = 'none';
-	tok.el.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
-	// Force a synchronous layout commit so the inverted state is "real" to
-	// the browser before we ask it to animate out of it.
-	void tok.el.offsetWidth;
-
-	// Hop class adds a drop-shadow keyframe in parallel with the slide so the
-	// token feels like it lifts slightly off the board. Pure compositor work.
-	tok.el.classList.remove('token-hop');
-	void tok.el.offsetWidth;
-
-	requestAnimationFrame(function () {
-		if (cellChanged && dur >= 100) {
-			// Sprint MX2 — parabolic arc + anticipation. The hop is split into
-			// three phases inside a single injected @keyframes so the browser
-			// runs it on the compositor:
-			//   0–12%   anticipation (3px sink + squash 1.08/0.92)
-			//   12–55%  rise toward the midpoint (Y = midY - ARC) with a tilt
-			//   55–100% fall to origin, finishing on identity scale/rotation
-			// The keyframe is rebuilt on every call; only one token walks at a
-			// time (gated by window.GameState.walking) so there's no contention.
-			var ARC = Math.max(10, Math.min(18, Math.hypot(dx, dy) * 0.18));
-			__setHopArcKeyframes(dx, dy, ARC);
-			tok.el.style.transition = 'none';
-			tok.el.style.animation = 'token-hop-arc ' + dur + 'ms cubic-bezier(.22, .9, .25, 1) forwards';
-			tok.el.classList.add('token-hop');
-			setTimeout(function () {
-				tok.el.style.animation = '';
-				tok.el.style.transform = '';
-				tok.el.classList.remove('token-hop');
-			}, dur + 40);
-		} else {
-			// Snap path (dur=0) or no-cell-change repositioning — keep the
-			// original straight-line transition so we don't hijack teleports.
+	if (cellChanged && dur >= 100 && typeof tok.el.animate === 'function') {
+		var ARC = Math.max(10, Math.min(18, Math.hypot(dx, dy) * 0.18));
+		var midX = dx * 0.5;
+		var midY = dy * 0.5 - ARC;
+		tok.el.classList.add('token-hop');
+		var hopAnim = tok.el.animate([
+			{ transform: 'translate(' + dx + 'px, ' + (dy + 3) + 'px) scale(1.08, 0.92)', offset: 0 },
+			{ transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(1, 1)', offset: 0.12 },
+			{ transform: 'translate(' + midX + 'px, ' + midY + 'px) rotate(-4deg)', offset: 0.55 },
+			{ transform: 'translate(0, 2px) scale(1.04, 0.96)', offset: 0.88 },
+			{ transform: 'translate(0, 0) scale(1, 1) rotate(0deg)', offset: 1 }
+		], {
+			duration: dur,
+			easing: 'cubic-bezier(.22, .9, .25, 1)',
+			fill: 'forwards'
+		});
+		hopAnim.onfinish = function () {
+			tok.el.style.transform = '';
+			tok.el.classList.remove('token-hop');
+		};
+	} else {
+		tok.el.style.transform = 'translate(' + dx + 'px, ' + dy + 'px)';
+		requestAnimationFrame(function () {
 			tok.el.style.transition = 'transform ' + dur + 'ms cubic-bezier(.22, .9, .25, 1)';
 			tok.el.style.transform = 'translate(0, 0)';
 			if (cellChanged) tok.el.classList.add('token-hop');
@@ -1613,33 +1620,14 @@ function __placeTokenInCell(tok, hostEl, leftPx, topPx, cellKey, duration) {
 				tok.el.style.transform = '';
 				tok.el.classList.remove('token-hop');
 			}, dur + 40);
-		}
-	});
+		});
+	}
 
 	if (cellChanged && typeof Sound !== 'undefined') Sound.move();
 }
 
-// Singleton <style> tag that holds the injected @keyframes for the parabolic
-// hop. Rebuilt per move via __setHopArcKeyframes(); only ever holds one rule
-// since walks are serial (gated by window.GameState.walking).
-var __hopStyleEl = null;
-function __setHopArcKeyframes(dx, dy, arcH) {
-	if (!__hopStyleEl) {
-		__hopStyleEl = document.createElement('style');
-		__hopStyleEl.id = 'token-hop-arc-rules';
-		document.head.appendChild(__hopStyleEl);
-	}
-	var midX = dx * 0.5;
-	var midY = dy * 0.5 - arcH;
-	__hopStyleEl.textContent =
-		'@keyframes token-hop-arc {' +
-			'0%   { transform: translate(' + dx + 'px, ' + (dy + 3) + 'px) scale(1.08, 0.92); }' +
-			'12%  { transform: translate(' + dx + 'px, ' + dy + 'px) scale(1, 1); }' +
-			'55%  { transform: translate(' + midX + 'px, ' + midY + 'px) rotate(-4deg); }' +
-			'88%  { transform: translate(0, 2px) scale(1.04, 0.96); }' +
-			'100% { transform: translate(0, 0) scale(1, 1) rotate(0deg); }' +
-		'}';
-}
+// Keyframe cleanup: No-op shim for backward compatibility (WAAPI handles hops natively).
+function __setHopArcKeyframes() {}
 
 // Walk the active player's token forward `steps` cells, starting from cell
 // `startPos`. Calls `done()` after the final step settles. This animates
@@ -1664,6 +1652,7 @@ function __setHopArcKeyframes(dx, dy, arcH) {
 //      If they differ, we'd see "the token moved fewer/more steps than the
 //      dice"; the guards below make sure no second walk can overwrite this.
 function __walkPlayerSteps(playerSlot, startPos, steps, done) {
+	if (window.City?.active) return window.City.walk(player[playerSlot], startPos, steps, done);
 	var tok = __tokens && __tokens[playerSlot];
 	function safeDone() {
 		// Sprint 2 (S2.1) — token squash/squish on final-step landing. The
@@ -1702,8 +1691,9 @@ function __walkPlayerSteps(playerSlot, startPos, steps, done) {
 
 	window.GameState.walking = true;
 
-	var STEP_MS = 180;        // time the cube needs to feel like a hop
-	var TRANSITION_MS = 150;  // slightly less so the next step can chain
+	var isSpeed = !!(window.GameConfig && window.GameConfig.houseRules && window.GameConfig.houseRules.speedMode);
+	var STEP_MS = isSpeed ? 70 : 180;        // faster cadence in speed mode
+	var TRANSITION_MS = isSpeed ? 50 : 150;  // slightly less so the next step can chain
 
 	function isStale() { return tok.__walkRunId !== myRunId; }
 

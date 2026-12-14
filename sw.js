@@ -38,7 +38,7 @@
 // times per AI turn). Combined with matrix propagation to AIEasy and
 // AINormal buyProperty, this cuts per-turn AI compute by ~80% in late
 // game where the freeze was visible.
-const CACHE_NAME = "monopoly-cache-v8";
+const CACHE_NAME = "monopoly-cache-v9";
 
 const PRECACHE_URLS = [
   "./",
@@ -134,7 +134,7 @@ self.addEventListener("activate", function (event) {
     caches.keys().then(function (keys) {
       return Promise.all(
         keys.map(function (key) {
-          if (key !== CACHE_NAME) {
+          if (key.startsWith("monopoly-cache-") && key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
@@ -158,17 +158,29 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  // HTML5 <audio>/<video> elements stream via Range requests. A cache-first
-  // response that returns the FULL body to a "Range: bytes=…" request makes
-  // Chrome retry/restart playback, audible as the dice clatter looping a
-  // few times. Let those go straight to the network — they're not the
-  // perf-sensitive resources anyway.
-  if (req.headers.get("range")) {
+  // Media elements expect partial responses, including when playing offline.
+  const range = req.headers.get("range");
+  if (range) {
+    const parts = /^bytes=(\d+)-(\d*)$/.exec(range);
+    if (!parts || !req.url.startsWith(self.registration.scope + "audio/")) return;
+    event.respondWith((async function () {
+      const cache = await caches.open(CACHE_NAME);
+      const hit = await cache.match(req.url, {ignoreSearch: true});
+      if (!hit) return fetch(req);
+      const data = await hit.blob();
+      const start = Number(parts[1]);
+      const end = Math.min(data.size - 1, parts[2] ? Number(parts[2]) : data.size - 1);
+      if (start > end) return new Response(null, {status:416, headers:{"Content-Range":"bytes */" + data.size}});
+      return new Response(data.slice(start, end+1), {status:206, headers:{
+        "Content-Type":data.type, "Accept-Ranges":"bytes", "Content-Length":String(end-start+1),
+        "Content-Range":"bytes " + start + "-" + end + "/" + data.size
+      }});
+    })());
     return;
   }
 
   event.respondWith(
-    caches.match(req).then(function (cached) {
+    caches.match(req, { ignoreSearch: true }).then(function (cached) {
       if (cached) {
         return cached;
       }

@@ -15,7 +15,7 @@ var harness = require('../harness.js');
         await page.cdp.eval(
             "player[2].money = -500;" +
             "player[2].creditor = 0;" +   // owe the bank, not another player
-            "var prevTurn = turn;" +
+            "window.__debtor = player[2]; square[3].owner = 2;" +
             "turn = 2;" +
             "game.bankruptcy();" +
             "window.__p2BankruptDone = true;"
@@ -25,9 +25,8 @@ var harness = require('../harness.js');
         var bankruptcyDone = await page.cdp.eval("window.__p2BankruptDone === true");
         rep.check('bankruptcy() ran without throwing', bankruptcyDone);
 
-        var p2Money = await page.cdp.eval("player[2].money");
-        // After bankruptcy, money is irrelevant — we just care the engine didn't
-        // crash and the elimination flag was set OR ownership cleared.
+        rep.check('debtor eliminated and winner remains',
+            await page.cdp.eval("window.__debtor.bankrupt && !player[2] && pcount === 1 && turn === 1"));
         var anyOwnedByP2 = await page.cdp.eval(
             "(function(){var n=0;for(var i=0;i<40;i++)if(square[i].owner===2)n++;return n;})()"
         );

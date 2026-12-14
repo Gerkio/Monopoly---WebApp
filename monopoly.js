@@ -13,41 +13,58 @@
 
 // Walks every color-group cell and toggles .cell-group-mono on cells that
 // belong to a player who owns the full group. Sets --group-owner-color so
-// the CSS glow tints to match the owner.
+// the CSS glow tints to match the owner. Diff-cached to avoid 40+ DOM writes per call.
+var __lastGroupOwners = {};
 function __refreshGroupVisuals() {
-	// First clear all existing monopoly classes.
-	for (var i = 0; i < 40; i++) {
-		var c = document.getElementById('cell' + i);
-		if (c) c.classList.remove('cell-group-mono');
-	}
-
-	// Detect monopolies group by group. Each color-group's first encountered
-	// member's `group` array contains all its indices.
+	var currentGroupOwners = {};
 	var seen = {};
 	for (var j = 0; j < 40; j++) {
 		var sq = square[j];
 		if (!sq || sq.groupNumber < 3 || !sq.group || seen[sq.groupNumber]) continue;
 		seen[sq.groupNumber] = true;
 
-		// All cells in the group must be owned by the same non-zero player.
 		var owner = square[sq.group[0]].owner;
 		if (owner === 0) continue;
 		var allSame = true;
 		for (var k = 1; k < sq.group.length; k++) {
 			if (square[sq.group[k]].owner !== owner) { allSame = false; break; }
 		}
-		if (!allSame) continue;
+		if (allSame) {
+			currentGroupOwners[sq.groupNumber] = owner;
+		}
+	}
 
-		// Apply class + owner color CSS variable to each cell of the group.
-		var ownerColor = (player[owner] && player[owner].color) || '#888';
-		for (var m = 0; m < sq.group.length; m++) {
-			var cellEl = document.getElementById('cell' + sq.group[m]);
-			if (cellEl) {
-				cellEl.classList.add('cell-group-mono');
-				cellEl.style.setProperty('--group-owner-color', ownerColor);
+	var groups = [3, 4, 5, 6, 7, 8, 9, 10];
+	for (var g = 0; g < groups.length; g++) {
+		var gn = groups[g];
+		var prevOwner = __lastGroupOwners[gn] || 0;
+		var currOwner = currentGroupOwners[gn] || 0;
+		if (prevOwner !== currOwner) {
+			var groupIndices = null;
+			for (var x = 0; x < 40; x++) {
+				if (square[x] && square[x].groupNumber === gn && square[x].group) {
+					groupIndices = square[x].group;
+					break;
+				}
+			}
+			if (groupIndices) {
+				var ownerColor = (currOwner > 0 && player[currOwner] && player[currOwner].color) || '#888';
+				for (var m = 0; m < groupIndices.length; m++) {
+					var cellEl = document.getElementById('cell' + groupIndices[m]);
+					if (cellEl) {
+						if (currOwner > 0) {
+							cellEl.classList.add('cell-group-mono');
+							cellEl.style.setProperty('--group-owner-color', ownerColor);
+						} else {
+							cellEl.classList.remove('cell-group-mono');
+							cellEl.style.removeProperty('--group-owner-color');
+						}
+					}
+				}
 			}
 		}
 	}
+	__lastGroupOwners = currentGroupOwners;
 }
 
 // Adds .popup-card to trigger the card-flip entrance and removes it the
@@ -236,6 +253,7 @@ function gotojail() {
 	if (typeof __haptic === 'function') __haptic([300]);
 
 	p.jail = true;
+	window.City?.event('jail', p);
 	// Audit fix HIGH#1: reset jailroll on ENTRY (not only on exit). Without
 	// this, a player who served < 3 turns previously, was released by doubles,
 	// then later re-enters jail would inherit the stale jailroll counter and
@@ -263,10 +281,12 @@ function gotojail() {
 
 function gobackthreespaces() {
 	var p = player[turn];
+	var start = p.position;
 
 	p.position -= 3;
 	// Wrap around if we go before GO. (Chance card 4 from positions 0-2.)
 	if (p.position < 0) p.position += 40;
+	if (window.City?.active) return window.City.walk(p, start, -3, function() { land(); });
 
 	// Keep the token visually in sync with the logical position. Without
 	// this, the next walk would start from the old visual cell while
@@ -348,6 +368,7 @@ function advance(destination, pass) {
 	// somewhere else.
 	var passGO = (destination < p.position) || (destination === 0 && p.position !== 0);
 
+	var start = p.position;
 	p.position = destination;
 
 	if (passGO) {
@@ -356,12 +377,14 @@ function advance(destination, pass) {
 		if (typeof UI !== 'undefined') UI.toast(t('alert.collectedSalary', { player: p.name }), { kind: 'success' });
 	}
 
+	if (window.City?.active && start !== destination) return window.City.walk(p, start, (destination - start + 40) % 40, function() { land(); });
 	if (typeof __snapTokenToPosition === 'function') __snapTokenToPosition(turn);
 	land();
 }
 
 function advanceToNearestUtility() {
 	var p = player[turn];
+	var start = p.position;
 
 	if (p.position < 12) {
 		p.position = 12;
@@ -373,12 +396,14 @@ function advanceToNearestUtility() {
 		addAlert(t('alert.collectedSalary', { player: p.name }));
 	}
 
+	if (window.City?.active) return window.City.walk(p, start, (p.position - start + 40) % 40, function() { land(true); });
 	if (typeof __snapTokenToPosition === 'function') __snapTokenToPosition(turn);
 	land(true);
 }
 
 function advanceToNearestRailroad() {
 	var p = player[turn];
+	var start = p.position;
 
 	if (p.position < 15) {
 		p.position = 15;
@@ -392,6 +417,7 @@ function advanceToNearestRailroad() {
 		addAlert(t('alert.collectedSalary', { player: p.name }));
 	}
 
+	if (window.City?.active) return window.City.walk(p, start, (p.position - start + 40) % 40, function() { land(true); });
 	if (typeof __snapTokenToPosition === 'function') __snapTokenToPosition(turn);
 	land(true);
 }
@@ -518,6 +544,7 @@ function buyHouse(index) {
 		}
 
 		p.pay(sq.houseprice, 0);
+		window.City?.event('build', p, index);
 
 		__updateBuildings(index);
 		updateOwned();
@@ -540,6 +567,7 @@ function buyHouse(index) {
 			}
 		}
 	}
+	return true;
 }
 
 function sellHouse(index) {
@@ -562,6 +590,7 @@ function sellHouse(index) {
 	}
 
 	p.money += sq.houseprice * 0.5;
+	window.City?.event('sell', p, index);
 	__updateBuildings(index);
 	updateOwned();
 	updateMoney();
@@ -873,6 +902,7 @@ function buy() {
 		p.pay(cost, 0);
 
 		property.owner = turn;
+		window.City?.event('purchase', p, p.position);
 		updateMoney();
 		addAlert(t('alert.boughtProperty', { player: p.name, place: property.name, price: property.price }));
 		if (typeof UI !== 'undefined') UI.toast(t('alert.boughtProperty', { player: p.name, place: property.name, price: property.price }), { kind: 'success' });
@@ -897,9 +927,10 @@ function buy() {
 		UI.$hide("landed");
 
 	} else {
-		popup("<p>" + t('popup.needForHouse', { amount: (property.price - p.money), place: property.name }) + "</p>");
+		popup("<p>" + t('popup.needForProperty', { amount: (property.price - p.money), place: property.name }) + "</p>");
+		return;
 	}
-	// Decision was taken (success OR not-enough-cash) — release the roll gate.
+	// Only a completed purchase releases the decision.
 	window.GameState.pendingBuyDecision = false;
 	window.GameState.turnLocked = false;
 }
@@ -926,10 +957,13 @@ function mortgage(index) {
 	var unmortgagePrice = Math.round(sq.price * 0.55);
 
 	sq.mortgage = true;
+	window.City?.event('mortgage', p, index);
 	p.money += mortgagePrice;
 
-	document.getElementById("mortgagebutton").value = t('ui.mortgage') + " ($" + unmortgagePrice + ")";
-	document.getElementById("mortgagebutton").title = t('popup.unmortgageConfirm', { player: p.name, place: sq.name, amount: unmortgagePrice });
+	if (p.human && typeof getCheckedProperty === 'function' && getCheckedProperty() === index) {
+		document.getElementById("mortgagebutton").value = t('ui.mortgage') + " ($" + unmortgagePrice + ")";
+		document.getElementById("mortgagebutton").title = t('popup.unmortgageConfirm', { player: p.name, place: sq.name, amount: unmortgagePrice });
+	}
 
 	addAlert(t('alert.mortgaged', { player: p.name, place: sq.name, amount: mortgagePrice }));
 	__updateMortgagedVisual(index);
@@ -951,8 +985,11 @@ function unmortgage(index) {
 
 	p.pay(unmortgagePrice, 0);
 	sq.mortgage = false;
-	document.getElementById("mortgagebutton").value = t('ui.mortgage') + " ($" + mortgagePrice + ")";
-	document.getElementById("mortgagebutton").title = t('popup.mortgageConfirm', { player: p.name, place: sq.name, amount: mortgagePrice });
+	window.City?.event('release', p, index);
+	if (p.human && typeof getCheckedProperty === 'function' && getCheckedProperty() === index) {
+		document.getElementById("mortgagebutton").value = t('ui.mortgage') + " ($" + mortgagePrice + ")";
+		document.getElementById("mortgagebutton").title = t('popup.mortgageConfirm', { player: p.name, place: sq.name, amount: mortgagePrice });
+	}
 
 	addAlert(t('alert.unmortgaged', { player: p.name, place: sq.name, amount: unmortgagePrice }));
 	__updateMortgagedVisual(index);
@@ -1004,6 +1041,8 @@ function land(increasedRent) {
 			// clear it).
 			if (p.AI.buyProperty(p.position)) {
 				buy();
+			} else if (!(window.GameConfig.houseRules && window.GameConfig.houseRules.noAuctions)) {
+				game.addPropertyToAuctionQueue(p.position);
 			}
 		} else {
 			// Block Roll-Again / End-Turn until the human picks buy or auction.
@@ -1031,49 +1070,43 @@ function land(increasedRent) {
 					hintHtml +
 				"</div>";
 		}
-
-
-		// House rule: no auctions — unbought property simply returns to bank.
-		if (!(window.GameConfig.houseRules && window.GameConfig.houseRules.noAuctions)) {
-			game.addPropertyToAuctionQueue(p.position);
-		}
 	}
 
 	// Collect rent
-	if (s.owner !== 0 && s.owner != turn && !s.mortgage) {
+	if (s.owner !== 0 && s.owner !== turn && !s.mortgage) {
 		var groupowned = true;
 		var rent;
 
 		// Railroads
-		if (p.position == 5 || p.position == 15 || p.position == 25 || p.position == 35) {
+		if (p.position === 5 || p.position === 15 || p.position === 25 || p.position === 35) {
 			if (increasedRent) {
 				rent = 25;
 			} else {
 				rent = 12.5;
 			}
 
-			if (s.owner == square[5].owner) {
+			if (s.owner === square[5].owner) {
 				rent *= 2;
 			}
-			if (s.owner == square[15].owner) {
+			if (s.owner === square[15].owner) {
 				rent *= 2;
 			}
-			if (s.owner == square[25].owner) {
+			if (s.owner === square[25].owner) {
 				rent *= 2;
 			}
-			if (s.owner == square[35].owner) {
+			if (s.owner === square[35].owner) {
 				rent *= 2;
 			}
 
 		} else if (p.position === 12) {
-			if (increasedRent || square[28].owner == s.owner) {
+			if (increasedRent || square[28].owner === s.owner) {
 				rent = (die1 + die2) * 10;
 			} else {
 				rent = (die1 + die2) * 4;
 			}
 
 		} else if (p.position === 28) {
-			if (increasedRent || square[12].owner == s.owner) {
+			if (increasedRent || square[12].owner === s.owner) {
 				rent = (die1 + die2) * 10;
 			} else {
 				rent = (die1 + die2) * 4;
@@ -1083,7 +1116,7 @@ function land(increasedRent) {
 
 			for (var i = 0; i < 40; i++) {
 				sq = square[i];
-				if (sq.groupNumber == s.groupNumber && sq.owner != s.owner) {
+				if (sq.groupNumber === s.groupNumber && sq.owner !== s.owner) {
 					groupowned = false;
 				}
 			}
@@ -1139,6 +1172,7 @@ function land(increasedRent) {
 		// Visual: animate a "$X" symbol arcing from the payer's token to
 		// the owner's money-bar row so the cash transfer is visible.
 		__animateRentFlight(turn, s.owner, rent);
+		window.City?.event('rent', p, rent, player[s.owner]);
 
 		document.getElementById("landed").innerHTML = t('landed.youLandedRent', { place: s.name, owner: player[s.owner].name, amount: rent });
 	} else if (s.owner > 0 && s.owner != turn && s.mortgage) {
@@ -1286,6 +1320,7 @@ function roll() {
 	// walk finish; the next roll will be picked up by the normal button.
 	if (window.GameState.walking) return;
 	if (window.GameState.pendingBuyDecision) return;
+	if (window.GameState.turnLocked) return;
 	var p = player[turn];
 
 	UI.$hide("option");
@@ -1300,13 +1335,22 @@ function roll() {
 	// user — the throw handler (flingPair) already called rollDice and
 	// the cubes are already showing the rolled faces.
 	if (!window.GameState.skipNextUpdateDice) game.rollDice();
+	if (window.City?.active) {
+		window.City.throwDice(game.getDie(1), game.getDie(2), resolveThrow);
+		return;
+	}
+	resolveThrow();
+}
+
+function resolveThrow() {
+	var p = player[turn];
 	if (typeof __setRollPulse === 'function') __setRollPulse(false);
 
 	var die1 = game.getDie(1);
 	var die2 = game.getDie(2);
 	doublecount++;
 
-	if (die1 == die2) {
+	if (die1 === die2) {
 		addAlert(t('alert.rolledDoubles', { player: p.name, n: die1 + die2 }));
 		if (die1 === 1) _applySnakeEyesBonus(p);
 		// Sprint 2 (S2.3a) — subtle camera punch-in on any doubles.
@@ -1315,7 +1359,7 @@ function roll() {
 		addAlert(t('alert.rolled', { player: p.name, n: die1 + die2 }));
 	}
 
-	if (die1 == die2 && !p.jail) {
+	if (die1 === die2 && !p.jail) {
 		updateDice();
 		if (doublecount < 3) {
 			document.getElementById("nextbutton").value = t('ui.rollAgain');
@@ -1361,6 +1405,7 @@ function play() {
 
 	var p = player[turn];
 	game.resetDice();
+	window.City?.event('turn', p);
 
 	// Sprint 1 (S1.2) — persistent turn indicator. Mark the active player's
 	// row in the sidepanel-left moneybar with a glow keyed to their color.
@@ -1492,7 +1537,9 @@ function play() {
 		// thread. setTimeout(0) is enough for the paint cycle to commit;
 		// without it the AI's compute joins the same task as the turn-
 		// change render and the user sees a stutter.
+		var scheduledTurn = turn;
 		setTimeout(function () {
+			if (scheduledTurn !== turn || player[turn] !== p || p.bankrupt || pcount < 2) return;
 			if (!p.AI.beforeTurn()) {
 				game.next();
 			}
@@ -1683,6 +1730,7 @@ function setup() {
 	UI.$hide("setup");
 	// Game has started — reveal the players/control sections of the side panel.
 	document.body.setAttribute('data-phase', 'play');
+	window.City?.start();
 
 	// Lazy-load the wood-grain body texture (~757KB) now that the game stage
 	// is visible. CSS body::after fades it in via opacity once decoded, so
@@ -1701,13 +1749,10 @@ function setup() {
 	if (typeof __playGameIntro === 'function') __playGameIntro();
 
 	// First-time onboarding tour. No-op for returning players (localStorage flag).
-	if (typeof window.__startTour === 'function') window.__startTour();
+	if (!window.City?.active && typeof window.__startTour === 'function') window.__startTour();
 
-	if (pcount === 2) {
-		document.getElementById("stats").style.width = "454px";
-	} else if (pcount === 3) {
-		document.getElementById("stats").style.width = "686px";
-	}
+	var statsEl = document.getElementById("stats");
+	if (statsEl) statsEl.style.width = "";
 
 	document.getElementById("stats").style.top = "0px";
 	document.getElementById("stats").style.left = "0px";
@@ -1781,6 +1826,10 @@ function menuitem_onmouseout(element) {
 // Rotates 90deg on portrait so the game always renders landscape.
 // Exposes the active transform so drag handlers can invert it.
 function fitStage() {
+	if (window.City?.active) {
+		window.GameState.stageTx = {scale:1, rotation:0, cos:1, sin:0};
+		return;
+	}
 	var stage = document.getElementById('game-stage');
 	if (!stage) return;
 	var vw = window.innerWidth;
@@ -2055,6 +2104,7 @@ function __openCustomizerModal(n) {
 }
 
 function __closeCustomizerModal() {
+	window.City?.preview(null);
 	var modal = document.getElementById('player-customizer-modal');
 	if (!modal) return;
 	var n = __customizerCurrentPlayer;
@@ -2231,6 +2281,7 @@ function __syncCustomizerModalFromSelects(n) {
 }
 
 function __updateCustomizerPreview(n) {
+	window.City?.preview(n);
 	var modal = document.getElementById('player-customizer-modal');
 	if (!modal) return;
 	var prev = modal.querySelector('.player-customizer-preview');
@@ -2716,7 +2767,7 @@ function _wireManagePanel() {
 			for (var gi = 0; gi < sq.group.length; gi++) {
 				var gs = square[sq.group[gi]];
 				if (gs.owner !== sq.owner) { groupMonopolized = false; break; }
-				totalBuildings += gs.house + (gs.hotel ? 5 : 0);
+				totalBuildings += gs.hotel ? 5 : gs.house;
 			}
 		}
 		var sellingHotel = sq.hotel === 1;
@@ -2925,8 +2976,16 @@ window.onload = function() {
 	}
 
 	fitStage();
-	window.addEventListener('resize', fitStage);
-	window.addEventListener('orientationchange', fitStage);
+	var __fitStageRaf = 0;
+	function throttledFitStage() {
+		if (__fitStageRaf) return;
+		__fitStageRaf = requestAnimationFrame(function () {
+			__fitStageRaf = 0;
+			fitStage();
+		});
+	}
+	window.addEventListener('resize', throttledFitStage);
+	window.addEventListener('orientationchange', throttledFitStage);
 
 	// Keyboard shortcuts: Esc closes modals; Space rolls/end-turns; B/M/T/S switch tabs.
 	if (typeof UI !== 'undefined') {

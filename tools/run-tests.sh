@@ -5,6 +5,12 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FAILED=0
 
+echo
+echo "=== unit-tests ==="
+if ! node "$SCRIPT_DIR/unit-tests.js"; then
+    FAILED=$((FAILED + 1))
+fi
+
 for f in "$SCRIPT_DIR"/tests/*.js; do
     echo
     echo "=== $(basename "$f" .js) ==="

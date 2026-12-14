@@ -101,8 +101,7 @@ function netWorth(state, playerIdx) {
 		const sq = squares[i];
 		if (!sq || sq.owner !== playerIdx) continue;
 		net += sq.mortgage ? Math.round((sq.price || 0) * 0.45) : (sq.price || 0);
-		if (sq.house > 0) net += sq.house * (sq.houseprice || 0);
-		if (sq.hotel)     net += 5 * (sq.houseprice || 0);
+		net += (sq.hotel ? 5 : sq.house || 0) * (sq.houseprice || 0);
 	}
 	if (p.communityChestJailCard) net += 25;
 	if (p.chanceJailCard)         net += 25;
@@ -121,8 +120,7 @@ function liquidity(state, playerIdx) {
 		if (!sq.mortgage && sq.house === 0 && !sq.hotel) {
 			liq += Math.round((sq.price || 0) * 0.5);
 		}
-		if (sq.house > 0) liq += sq.house * Math.round((sq.houseprice || 0) * 0.5);
-		if (sq.hotel)     liq += 5 * Math.round((sq.houseprice || 0) * 0.5);
+		liq += (sq.hotel ? 5 : sq.house || 0) * Math.round((sq.houseprice || 0) * 0.5);
 	}
 	return liq;
 }

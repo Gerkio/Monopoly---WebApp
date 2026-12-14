@@ -7,14 +7,13 @@ var os   = require('os');
 var spawn = require('child_process').spawn;
 var cdp  = require('./cdp.js');
 
-// Try a list of well-known Chrome/Edge install paths and return the first one
-// that exists. Order: Edge first (default browser on Windows 11), Chrome second.
+// Prefer Chrome for consistency with the Three.js regression suite.
 function findBrowser() {
     var candidates = [
-        process.env['ProgramFiles(x86)'] + '\\Microsoft\\Edge\\Application\\msedge.exe',
-        process.env['ProgramFiles'] + '\\Microsoft\\Edge\\Application\\msedge.exe',
         process.env['ProgramFiles'] + '\\Google\\Chrome\\Application\\chrome.exe',
         process.env['ProgramFiles(x86)'] + '\\Google\\Chrome\\Application\\chrome.exe',
+        process.env['ProgramFiles(x86)'] + '\\Microsoft\\Edge\\Application\\msedge.exe',
+        process.env['ProgramFiles'] + '\\Microsoft\\Edge\\Application\\msedge.exe',
         (process.env['LOCALAPPDATA'] || '') + '\\Google\\Chrome\\Application\\chrome.exe'
     ];
     for (var i = 0; i < candidates.length; i++) {
@@ -33,6 +32,25 @@ async function launch(opts) {
     var repoRoot = path.resolve(__dirname, '..');
     var indexHtml = 'file:///' + repoRoot.replace(/\\/g, '/') + '/index.html';
 
+    // Playwright's private browser pipe also works when a local debugging
+    // port is unavailable. Keep the dependency-free driver for file-only users.
+    var chromium;
+    try { chromium = require('playwright').chromium; } catch (e) {}
+    if (chromium && !opts.port) {
+        var instance = await chromium.launch({ executablePath: browser, args: ['--autoplay-policy=no-user-gesture-required'] });
+        try {
+            var tab = await instance.newPage({ viewport: { width: 1920, height: 1080 } });
+            await tab.goto(indexHtml);
+            var session = await tab.context().newCDPSession(tab);
+            session.eval = cdp.CDP.prototype.eval;
+            session.waitFor = cdp.CDP.prototype.waitFor;
+            return { cdp: session, sleep: cdp.sleep, close: function () { return instance.close(); } };
+        } catch (error) {
+            await instance.close();
+            throw error;
+        }
+    }
+
     var args = [
         '--headless=new',
         '--disable-gpu',
@@ -49,7 +67,9 @@ async function launch(opts) {
     proc.stderr.on('data', function () { /* swallow Edge's noisy startup logs */ });
 
     // Poll until /json answers, then pick the page target.
-    var targets = await cdp.waitDebug(port, 15000);
+    var targets;
+    try { targets = await cdp.waitDebug(port, 15000); }
+    catch (e) { proc.kill(); throw e; }
     var page = targets.find(function (t) { return t.type === 'page'; });
     if (!page) throw new Error('No page target found via CDP');
     var client = new cdp.CDP(page.webSocketDebuggerUrl);

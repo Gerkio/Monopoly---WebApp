@@ -152,6 +152,7 @@ function Game() {
 		if (highestbid > 0) {
 			p.pay(highestbid, 0);
 			sq.owner = highestbidder;
+			window.City?.event('auction', p, auctionproperty);
 			addAlert(t('alert.boughtProperty', { player: p.name, place: sq.name, price: highestbid }));
 			if (typeof UI !== 'undefined') UI.toast(t('alert.boughtProperty', { player: p.name, place: sq.name, price: highestbid }), { kind: 'success' });
 			if (typeof Sound !== 'undefined') Sound.coin();
@@ -195,6 +196,8 @@ function Game() {
 			if (!s) return false;
 
 		auctionproperty = index;
+		window.GameState.turnLocked = true;
+		window.City?.event('bidding', player[turn], index);
 		highestbidder = 0;
 		highestbid = 0;
 		currentbidder = turn + 1;
@@ -252,53 +255,59 @@ function Game() {
 		document.getElementById("currentbidder").style.color = player[currentbidder].color;
 		document.getElementById("auctionCurrentCash").textContent = player[currentbidder].money;
 		__renderAuctionBidders();
-		document.getElementById("bid").onkeydown = function (e) {
-			var key = e.keyCode;
-			var isCtrl = e.ctrlKey;
-			var isShift = e.shiftKey;
+		window.__wireAuctionBidInput = function (bidEl) {
+			window.City?.bidControls(bidEl);
+			if (!bidEl) return;
+			bidEl.onkeydown = function (e) {
+				var key = e.keyCode;
+				var isCtrl = e.ctrlKey;
+				var isShift = e.shiftKey;
 
-			if (isNaN(key)) {
-				return true;
-			}
+				if (isNaN(key)) {
+					return true;
+				}
 
-			if (key === 13) {
-				game.auctionBid();
-				return false;
-			}
+				if (key === 13) {
+					game.auctionBid();
+					return false;
+				}
 
-			// Allow backspace, tab, delete, arrow keys, or if control was pressed, respectively.
-			if (key === 8 || key === 9 || key === 46 || (key >= 35 && key <= 40) || isCtrl) {
-				return true;
-			}
+				// Allow backspace, tab, delete, arrow keys, or if control was pressed, respectively.
+				if (key === 8 || key === 9 || key === 46 || (key >= 35 && key <= 40) || isCtrl) {
+					return true;
+				}
 
-			if (isShift) {
-				return false;
-			}
+				if (isShift) {
+					return false;
+				}
 
-			// Only allow number keys.
-			return (key >= 48 && key <= 57) || (key >= 96 && key <= 105);
+				// Only allow number keys.
+				return (key >= 48 && key <= 57) || (key >= 96 && key <= 105);
+			};
+
+			bidEl.onfocus = function () {
+				this.style.color = "";
+				if (isNaN(this.value)) {
+					this.value = "";
+				}
+				var amt = parseInt(this.value, 10) || 0;
+				if (typeof __showConsequencePreview === 'function' && player[currentbidder]) {
+					__showConsequencePreview(this, player[currentbidder].money, -amt, 200);
+				}
+			};
+			// Live consequence preview as the bidder types.
+			bidEl.oninput = function () {
+				var amt = parseInt(this.value, 10) || 0;
+				if (typeof __showConsequencePreview === 'function' && player[currentbidder]) {
+					__showConsequencePreview(this, player[currentbidder].money, -amt, 200);
+				}
+			};
+			bidEl.onblur = function () {
+				if (typeof __hideConsequencePreview === 'function') __hideConsequencePreview();
+			};
+			try { bidEl.focus(); } catch (e) {}
 		};
-
-		document.getElementById("bid").onfocus = function () {
-			this.style.color = "";
-			if (isNaN(this.value)) {
-				this.value = "";
-			}
-			var amt = parseInt(this.value, 10) || 0;
-			if (typeof __showConsequencePreview === 'function') {
-				__showConsequencePreview(this, player[currentbidder].money, -amt, 200);
-			}
-		};
-		// Live consequence preview as the bidder types.
-		document.getElementById("bid").oninput = function () {
-			var amt = parseInt(this.value, 10) || 0;
-			if (typeof __showConsequencePreview === 'function') {
-				__showConsequencePreview(this, player[currentbidder].money, -amt, 200);
-			}
-		};
-		document.getElementById("bid").onblur = function () {
-			if (typeof __hideConsequencePreview === 'function') __hideConsequencePreview();
-		};
+		window.__wireAuctionBidInput(document.getElementById("bid"));
 
 		updateMoney();
 
@@ -401,6 +410,7 @@ function Game() {
 				highestbid = bid;
 				highBidEl.innerHTML = parseInt(bid, 10);
 				highestbidder = currentbidder;
+				window.City?.event('bid', player[highestbidder], bid);
 				highBidderEl.textContent = player[highestbidder].name;
 
 				bidEl.focus();
@@ -458,7 +468,7 @@ function Game() {
 	};
 
 	var tradeMoneyOnFocus = function () {
-		this.style.color = "black";
+		this.style.color = "";
 		if (isNaN(this.value) || this.value === "0") {
 			this.value = "";
 		}
@@ -470,23 +480,16 @@ function Game() {
 		UI.$hide("accepttradebutton");
 		UI.$hide("rejecttradebutton");
 
-		var amount = this.value;
-
-		if (isNaN(amount)) {
-			this.value = "This value must be a number.";
-			this.style.color = "red";
+		var val = Number(this.value);
+		if (isNaN(val) || !isFinite(val) || val < 0) {
+			this.value = 0;
+			this.style.color = "";
 			return false;
 		}
 
-		amount = Math.round(amount) || 0;
+		var amount = Math.max(0, Math.round(val));
 		this.value = amount;
-
-		if (amount < 0) {
-			this.value = "This value must be greater than 0.";
-			this.style.color = "red";
-			return false;
-		}
-
+		this.style.color = "";
 		return true;
 	};
 
@@ -1068,6 +1071,7 @@ function Game() {
 		updateOwned();
 		updateMoney();
 
+		window.City?.event('trade', initiator, 0, recipient);
 		// Sprint 3 (S3.2) — scan the just-transferred properties for any
 		// color groups that became monopolies as a result of the trade.
 		// We dedupe by groupNumber so a 3-property trade closing the same
@@ -1103,15 +1107,20 @@ function Game() {
 	};
 
 	this.proposeTrade = function() {
-		if (isNaN(document.getElementById("trade-leftp-money").value)) {
-			document.getElementById("trade-leftp-money").value = t('trade.invalidNumber');
-			document.getElementById("trade-leftp-money").style.color = "red";
+		var leftEl = document.getElementById("trade-leftp-money");
+		var rightEl = document.getElementById("trade-rightp-money");
+		var leftVal = Number(leftEl.value);
+		var rightVal = Number(rightEl.value);
+
+		if (isNaN(leftVal) || leftVal < 0) {
+			leftEl.value = 0;
+			if (typeof UI !== 'undefined' && UI.toast) UI.toast(t('trade.invalidNumber'), { kind: 'warning' });
 			return false;
 		}
 
-		if (isNaN(document.getElementById("trade-rightp-money").value)) {
-			document.getElementById("trade-rightp-money").value = t('trade.invalidNumber');
-			document.getElementById("trade-rightp-money").style.color = "red";
+		if (isNaN(rightVal) || rightVal < 0) {
+			rightEl.value = 0;
+			if (typeof UI !== 'undefined' && UI.toast) UI.toast(t('trade.invalidNumber'), { kind: 'warning' });
 			return false;
 		}
 
@@ -1122,12 +1131,16 @@ function Game() {
 		var reversedTradeProperty = [];
 
 		if (money > 0 && money > initiator.money) {
-			document.getElementById("trade-leftp-money").value = t('trade.notEnoughMoney', { player: initiator.name, amount: money });
-			document.getElementById("trade-leftp-money").style.color = "red";
+			var errMsg = t('trade.notEnoughMoney', { player: initiator.name, amount: money });
+			if (typeof UI !== 'undefined' && UI.toast) UI.toast(errMsg, { kind: 'warning' });
+			else popup("<p>" + errMsg + "</p>");
+			leftEl.focus();
 			return false;
 		} else if (money < 0 && -money > recipient.money) {
-			document.getElementById("trade-rightp-money").value = t('trade.notEnoughMoney', { player: recipient.name, amount: -money });
-			document.getElementById("trade-rightp-money").style.color = "red";
+			var errMsg2 = t('trade.notEnoughMoney', { player: recipient.name, amount: -money });
+			if (typeof UI !== 'undefined' && UI.toast) UI.toast(errMsg2, { kind: 'warning' });
+			else popup("<p>" + errMsg2 + "</p>");
+			rightEl.focus();
 			return false;
 		}
 
@@ -1179,7 +1192,10 @@ function Game() {
 				// the turn. Without a callback the human initiator can press OK
 				// to dismiss; for AI initiators, autoMs + game.next prevents
 				// a deadlock where the AI's turn never resumes.
-				popup("<p>" + t('popup.tradeDeclined', { recipient: recipient.name }) + "</p>", initiator.human ? undefined : game.next, undefined, { autoMs: 4000 });
+				var reasonHtml = (recipient.AI && recipient.AI.lastRejectReason)
+					? ("<br><small style='color:var(--ink-muted);font-style:italic;display:block;margin-top:6px;'>" + I18N.escape(recipient.AI.lastRejectReason) + "</small>")
+					: "";
+				popup("<p>" + t('popup.tradeDeclined', { recipient: recipient.name }) + reasonHtml + "</p>", initiator.human ? undefined : game.next, undefined, { autoMs: 4000 });
 				return;
 			} else if (tradeResponse instanceof Trade) {
 				// Audit fix MEDIUM#5: for AI initiators the counter cascade is
@@ -1216,14 +1232,31 @@ function Game() {
 
 	this.eliminatePlayer = function() {
 		var p = player[turn];
+		if (!p) return;
+		p.bankrupt = true;
 
 		// Animate the eliminated player out BEFORE we reshuffle indices so we
 		// can target the correct token and money-bar row.
 		if (typeof __animateEliminate === 'function') __animateEliminate(turn);
 
+		// Synchronize the token layer before shifting player slots
+		if (typeof __tokens !== 'undefined' && __tokens) {
+			for (var ti = turn; ti < pcount; ti++) {
+				__tokens[ti] = __tokens[ti + 1];
+			}
+			delete __tokens[pcount];
+		}
+
 		for (var i = turn; i < pcount; i++) {
 			player[i] = player[i + 1];
 			player[i].index = i;
+			if (typeof __prevMoney !== 'undefined' && __prevMoney) {
+				__prevMoney[i] = __prevMoney[i + 1];
+			}
+		}
+		delete player[pcount];
+		if (typeof __prevMoney !== 'undefined' && __prevMoney) {
+			delete __prevMoney[pcount];
 		}
 
 		for (var i = 0; i < 40; i++) {
@@ -1238,11 +1271,8 @@ function Game() {
 			turn = pcount;
 		}
 
-		if (pcount === 2) {
-			document.getElementById("stats").style.width = "454px";
-		} else if (pcount === 3) {
-			document.getElementById("stats").style.width = "686px";
-		}
+		var statsEl = document.getElementById("stats");
+		if (statsEl) statsEl.style.width = "";
 
 		if (pcount === 1) {
 			updateMoney();
@@ -1412,19 +1442,21 @@ function Game() {
 			return;
 		}
 
+		p.bankrupt = true;
+
 		addAlert(t('alert.bankrupt', { player: p.name }));
 		// Sprint 1 (S1.4e) — dramatic triple-buzz on bankruptcy.
 		if (typeof __haptic === 'function') __haptic([200, 100, 200]);
 		// Sprint 2 (S2.2b) — heavy screen-shake to punctuate elimination.
 		if (typeof __shake === 'function') __shake(10, 600);
 
-		if (p.creditor !== 0) {
+		if (p.creditor !== 0 && pcredit) {
 			pcredit.money += p.money;
 		}
 
 		for (var i = 0; i < 40; i++) {
 			var sq = square[i];
-			if (sq.owner == p.index) {
+			if (sq.owner === p.index) {
 				// Mortgaged properties will be tranfered by bankruptcyUnmortgage();
 				if (!sq.mortgage) {
 					sq.owner = p.creditor;
@@ -1433,7 +1465,7 @@ function Game() {
 				}
 
 				if (sq.house > 0) {
-					if (p.creditor !== 0) {
+					if (p.creditor !== 0 && pcredit) {
 						pcredit.money += sq.houseprice * 0.5 * sq.house;
 					}
 					sq.hotel = 0;
@@ -1452,12 +1484,20 @@ function Game() {
 
 		if (p.chanceJailCard) {
 			p.chanceJailCard = false;
-			pcredit.chanceJailCard = true;
+			if (p.creditor !== 0 && pcredit) {
+				pcredit.chanceJailCard = true;
+			} else if (typeof chanceCards !== 'undefined' && chanceCards.deck) {
+				chanceCards.deck.push(0);
+			}
 		}
 
 		if (p.communityChestJailCard) {
 			p.communityChestJailCard = false;
-			pcredit.communityChestJailCard = true;
+			if (p.creditor !== 0 && pcredit) {
+				pcredit.communityChestJailCard = true;
+			} else if (typeof communityChestCards !== 'undefined' && communityChestCards.deck) {
+				communityChestCards.deck.push(0);
+			}
 		}
 
 		if (pcount === 2 || bankruptcyUnmortgageFee === 0 || p.creditor === 0) {

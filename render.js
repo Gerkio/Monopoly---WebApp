@@ -15,7 +15,7 @@ function __animateNumberTo(el, fromVal, toVal, durationMs, opts) {
 	var from = Number(fromVal) || 0;
 	var to   = Number(toVal)   || 0;
 	if (from === to) {
-		el.innerHTML = '$ ' + to;
+		el.textContent = '$ ' + to;
 		return;
 	}
 	var dur = durationMs;
@@ -26,22 +26,22 @@ function __animateNumberTo(el, fromVal, toVal, durationMs, opts) {
 	if (opts.flash) {
 		var flashCls = (to >= from) ? 'money-flash-pos' : 'money-flash-neg';
 		el.classList.remove('money-flash-pos', 'money-flash-neg');
-		// Force reflow so the class actually re-applies.
-		void el.offsetWidth;
-		el.classList.add(flashCls);
-		setTimeout(function () { el.classList.remove(flashCls); }, 500);
+		requestAnimationFrame(function () {
+			el.classList.add(flashCls);
+			setTimeout(function () { el.classList.remove(flashCls); }, 500);
+		});
 	}
 	function step(now) {
 		var t = (now - start) / dur;
 		if (t >= 1) {
-			el.innerHTML = '$ ' + to;
+			el.textContent = '$ ' + to;
 			el.__numAnimId = 0;
 			return;
 		}
 		// easeOutCubic
 		var eased = 1 - Math.pow(1 - t, 3);
 		var v = Math.round(from + (to - from) * eased);
-		el.innerHTML = '$ ' + v;
+		el.textContent = '$ ' + v;
 		el.__numAnimId = requestAnimationFrame(step);
 	}
 	el.__numAnimId = requestAnimationFrame(step);
@@ -51,14 +51,14 @@ function __pulseMoney(el, delta) {
 	if (!el || !delta) return;
 	var cls = delta > 0 ? 'money-pulse-up' : 'money-pulse-down';
 	el.classList.remove('money-pulse-up', 'money-pulse-down');
-	// Force reflow so the animation restarts even on rapid consecutive pulses.
-	void el.offsetWidth;
-	el.classList.add(cls);
-	var handler = function () {
-		el.classList.remove(cls);
-		el.removeEventListener('animationend', handler);
-	};
-	el.addEventListener('animationend', handler);
+	requestAnimationFrame(function () {
+		el.classList.add(cls);
+		var handler = function () {
+			el.classList.remove(cls);
+			el.removeEventListener('animationend', handler);
+		};
+		el.addEventListener('animationend', handler, { once: true });
+	});
 }
 
 // Computes total assets for a player slot: cash + property prices + half mortgage
@@ -75,8 +75,7 @@ function __computeNetWorth(slot) {
 		// unmortgage cost is higher than that, but for net-worth display
 		// half-price is a fair estimate of what the player could realize).
 		total += sq.mortgage ? Math.round(sq.price * 0.5) : sq.price;
-		if (sq.house)  total += sq.house * (sq.houseprice || 0);
-		if (sq.hotel)  total += 5 * (sq.houseprice || 0);
+		total += (sq.hotel ? 5 : sq.house || 0) * (sq.houseprice || 0);
 	}
 	return total;
 }
@@ -137,6 +136,7 @@ function __ensureRowMeta(slot) {
 }
 
 function updateMoney() {
+	window.City?.balance();
 	var p = player[turn];
 	var pmoneyEl = document.getElementById("pmoney");
 	var pmoneyPrev = __prevMoney['turn'];
@@ -154,7 +154,7 @@ function updateMoney() {
 	if (fromForAnim !== p.money) {
 		__animateNumberTo(pmoneyEl, fromForAnim, p.money, undefined, { flash: true });
 	} else {
-		pmoneyEl.innerHTML = "$ " + p.money;
+		pmoneyEl.textContent = "$ " + p.money;
 	}
 
 	if (pmoneyPrev !== undefined && pmoneyPrev !== p.money) {
@@ -164,12 +164,10 @@ function updateMoney() {
 	}
 	__prevMoney['turn'] = p.money;
 
-	// Sprint advanced perf #5: batch-hide via classList instead of inline
-	// `style.display = "none"`. classList writes are cheaper and the browser
-	// batches them more aggressively. Restored below by removing the class.
-	var __allMoneyRows = document.querySelectorAll(".money-bar-row");
-	for (var __mr = 0; __mr < __allMoneyRows.length; __mr++) {
-		__allMoneyRows[__mr].classList.add('is-hidden');
+	// Efficiently hide rows above active player count without querySelectorAll
+	for (var h = pcount + 1; h <= 8; h++) {
+		var inactiveRow = document.getElementById("moneybarrow" + h);
+		if (inactiveRow) inactiveRow.classList.add('is-hidden');
 	}
 
 	// Audit fix item-1: pre-compute net worth + owned-count per slot in ONE
@@ -189,8 +187,7 @@ function updateMoney() {
 			if (sq.owner !== slot) continue;
 			owned++;
 			nw += sq.mortgage ? Math.round(sq.price * 0.5) : sq.price;
-			if (sq.house) nw += sq.house * (sq.houseprice || 0);
-			if (sq.hotel) nw += 5 * (sq.houseprice || 0);
+			nw += (sq.hotel ? 5 : sq.house || 0) * (sq.houseprice || 0);
 		}
 		nwCache[slot] = nw;
 		ownedCache[slot] = owned;
@@ -209,7 +206,8 @@ function updateMoney() {
 	if (maxNw <= 0) maxNw = 1; // avoid div-by-zero
 
 	for (var i = 1; i <= pcount; i++) {
-		p_i = player[i];
+		var p_i = player[i];
+		if (!p_i) continue;
 		var moneyEl = document.getElementById("p" + i + "money");
 		var prev = __prevMoney[i];
 		var rowCell = document.getElementById("p" + i + "moneybar");
@@ -217,7 +215,8 @@ function updateMoney() {
 		// Restore visibility by removing the is-hidden class (set above).
 		document.getElementById("moneybarrow" + i).classList.remove('is-hidden');
 		rowCell.style.border = "2px solid " + p_i.color;
-		moneyEl.innerHTML = p_i.money;
+		rowCell.style.setProperty('--seat', p_i.color);
+		if (moneyEl) moneyEl.textContent = p_i.money;
 		var __mbName = document.getElementById("p" + i + "moneyname");
 		__mbName.textContent = p_i.name;
 		__mbName.title = p_i.name; // tooltip when ellipsis truncates long names
@@ -390,6 +389,7 @@ function __attachThrow(primary, partner) {
 	var GRAB_THRESHOLD = 4;     // px to consider it a drag vs click
 
 	function onDown(e) {
+		if (window.City?.active) return;
 		if (__diceThrowing) return;
 		// Block grab during AI turns — the player shouldn't be able to roll
 		// while the AI is processing its move.
@@ -871,6 +871,7 @@ function __tumbleDie(el, face) {
 }
 
 function updateDice() {
+	if (window.City?.active) return;
 	var die0 = game.getDie(1);
 	var die1 = game.getDie(2);
 
@@ -946,7 +947,7 @@ function updateOwned() {
 			}
 		}
 
-		if (sq.owner == turn) {
+		if (sq.owner === turn) {
 
 			mortgagetext = "";
 			if (sq.mortgage) {
@@ -970,7 +971,7 @@ function updateOwned() {
 
 			htmlParts.push("<tr class='property-cell-row' data-property-index='" + i + "'><td class='propertycellcheckbox'><input type='checkbox' id='propertycheckbox" + i + "' /></td><td class='propertycellcolor' style='background: " + sq.color + ";");
 
-			if (sq.groupNumber == 1 || sq.groupNumber == 2) {
+			if (sq.groupNumber === 1 || sq.groupNumber === 2) {
 				htmlParts.push(" border: 1px solid grey; width: 18px;");
 			}
 
@@ -985,7 +986,8 @@ function updateOwned() {
 			firstproperty = 40;
 			HTML += "<table>";
 		}
-		HTML += "<tr class='property-cell-row'><td class='propertycellcheckbox'><input type='checkbox' id='propertycheckbox40' /></td><td class='propertycellcolor' style='background: white;'></td><td class='propertycellname'>Get Out of Jail Free Card</td></tr>";
+		var ccCardTitle = (typeof t === 'function' ? t('stats.gojfCard') : 'Get Out of Jail Free Card');
+		HTML += "<tr class='property-cell-row' data-jailcard='cc'><td class='propertycellcheckbox'><input type='checkbox' id='propertycheckbox40' /></td><td class='propertycellcolor' style='background: white;'></td><td class='propertycellname'>" + I18N.escape(ccCardTitle) + "</td></tr>";
 
 	}
 	if (p.chanceJailCard) {
@@ -993,11 +995,12 @@ function updateOwned() {
 			firstproperty = 41;
 			HTML += "<table>";
 		}
-		HTML += "<tr class='property-cell-row'><td class='propertycellcheckbox'><input type='checkbox' id='propertycheckbox41' /></td><td class='propertycellcolor' style='background: white;'></td><td class='propertycellname'>Get Out of Jail Free Card</td></tr>";
+		var chanceCardTitle = (typeof t === 'function' ? t('stats.gojfCard') : 'Get Out of Jail Free Card');
+		HTML += "<tr class='property-cell-row' data-jailcard='chance'><td class='propertycellcheckbox'><input type='checkbox' id='propertycheckbox41' /></td><td class='propertycellcolor' style='background: white;'></td><td class='propertycellname'>" + I18N.escape(chanceCardTitle) + "</td></tr>";
 	}
 
 	if (HTML === "") {
-		HTML = p.name + ", you don't have any properties.";
+		HTML = (typeof t === 'function') ? t('stats.noProperties', { player: p.name }) : (p.name + ", you don't have any properties.");
 		UI.$hide("option");
 	} else {
 		HTML += "</table>";
@@ -1008,28 +1011,38 @@ function updateOwned() {
 	// Select previously selected property.
 	if (checkedproperty > -1 && document.getElementById("propertycheckbox" + checkedproperty)) {
 		document.getElementById("propertycheckbox" + checkedproperty).checked = true;
-	} else if (firstproperty > -1) {
+	} else if (firstproperty > -1 && document.getElementById("propertycheckbox" + firstproperty)) {
 		document.getElementById("propertycheckbox" + firstproperty).checked = true;
 	}
-	var __rows = document.querySelectorAll(".property-cell-row");
-	for (var __ri = 0; __ri < __rows.length; __ri++) {
-		(function (row) {
-			row.addEventListener("click", function () {
-				// Toggle check the current checkbox.
-				var ownInput = row.querySelector(".propertycellcheckbox > input");
-				if (ownInput) ownInput.checked = !ownInput.checked;
 
-				// Set all other checkboxes to false.
-				var allInputs = document.querySelectorAll(".propertycellcheckbox > input");
-				for (var k = 0; k < allInputs.length; k++) {
-					if (!row.contains(allInputs[k])) allInputs[k].checked = false;
-				}
-
-				updateOption();
-			});
-		})(__rows[__ri]);
-	}
+	__ensureOwnedDelegation();
+	window.City?.assets();
 	updateOption();
+}
+
+var __ownedDelegated = false;
+function __ensureOwnedDelegation() {
+	if (__ownedDelegated) return;
+	var host = document.getElementById("owned");
+	if (!host) return;
+	__ownedDelegated = true;
+	host.addEventListener("click", function (e) {
+		var row = e.target.closest(".property-cell-row");
+		if (!row) return;
+
+		var ownInput = row.querySelector(".propertycellcheckbox > input");
+		if (e.target !== ownInput && ownInput) {
+			ownInput.checked = !ownInput.checked;
+		}
+
+		// Set all other checkboxes to false
+		var allInputs = host.querySelectorAll(".propertycellcheckbox > input");
+		for (var k = 0; k < allInputs.length; k++) {
+			if (allInputs[k] !== ownInput) allInputs[k].checked = false;
+		}
+
+		updateOption();
+	});
 }
 
 // "Nothing selected" view: show bank's remaining building inventory.
@@ -1042,7 +1055,7 @@ function _renderBuildingsSummary() {
 	var housesum = 32, hotelsum = 12;
 	for (var i = 0; i < 40; i++) {
 		var s = square[i];
-		if (s.hotel == 1) hotelsum--;
+		if (s.hotel === 1) hotelsum--;
 		else housesum -= s.house;
 	}
 	UI.$show("buildings");

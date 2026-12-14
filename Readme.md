@@ -1,9 +1,39 @@
-# Monopoly — Web App
+# Distrito Capital · Web 3D
 
-Un Monopoly completo, jugable en cualquier navegador moderno, sin instalar nada.
-HTML + CSS + JavaScript vanilla. **Cero dependencias** (ni build, ni jQuery, ni nada).
+El mismo motor de juego admite dos vistas. La ciudad 3D usa Three.js, GSAP y una interfaz HTML. El tablero ligero sigue disponible por doble clic en el archivo original.
 
-> Abre `index.html` en un navegador y juega. Eso es todo.
+## Iniciar la ciudad 3D
+
+Usa Node.js 22.12 o posterior y ejecuta desde la raíz del repositorio
+
+```sh
+npm ci
+npm run dev
+```
+
+Abre la dirección local que imprime Vite. El comando compila y sirve la distribución. Reinícialo después de editar el código. Para desplegar, ejecuta `npm run build` y publica el contenido de `dist/` en un servidor estático. El service worker necesita HTTPS o localhost. Espera a que termine de almacenar los recursos antes de desconectarte. Una actualización se activa después de cerrar las pestañas de la versión anterior.
+
+- Selecciona la edición, configura los participantes y toca un avatar para girar su modelo. En la partida puedes arrastrar los dados o usar el botón de tirada.
+- Toca una casilla para ver su ficha. El menú **Tablero** ofrece las 40 casillas en una lista navegable, el historial y el resumen económico.
+- Abre **Fichas 3D** en el inicio para recorrer los 15 modelos. Arrastra para girar o usa los botones de giro. Puedes alternar entre reposo y movimiento. La velocidad instantánea y la preferencia de movimiento reducido del sistema desactivan las animaciones.
+- En **Gráficos** puedes cambiar la cámara, calidad, velocidad y mezcla de sonido. Usa **Vista ligera** para continuar la partida sin 3D. La URL `?light=1` inicia directamente esa vista. Una recarga termina la partida.
+- La colección compartida de la versión 3D se guarda por navegador y origen en `monopoly:city:v1`. Se puede exportar a JSON e importar en el menú inicial. La importación sustituye la colección local. Los puntos se conceden por acciones humanas y cada 250 XP se desbloquea un nivel hasta el décimo.
+
+### Mantenimiento
+
+Los scripts originales determinan las reglas. `src/main.js` conecta sus acciones con la presentación y coordina la resolución de tiradas y movimientos. `src/board.js` utiliza la identidad de los objetos de jugador para mantener las fichas cuando cambian los índices. `src/models.js` genera la geometría, `src/lighting.js` controla reflejos e iluminación y `src/progress.mjs` gestiona recompensas. `tools/build.mjs` empaqueta el código, las fuentes y los recursos, y genera un inventario de caché con hash.
+
+### Verificación
+
+```sh
+npm test
+npm run test:browser
+npm run test:simulate
+```
+
+La prueba de navegador usa Chrome instalado y Playwright con WebGL por software. Genera capturas en `tools/snapshots/` y provoca una pérdida de contexto intencional. El simulador ejecuta 50 semillas por edición, con dos bots, caja inicial de $1000 y subastas desactivadas. Sustituye las esperas y las confirmaciones por una cola determinista. Informa por separado de partidas terminadas, partidas que llegan a 1000 turnos y bloqueos. La simulación evalúa las reglas y las decisiones de IA, no el rendimiento gráfico.
+
+La distribución incorpora [Three.js](https://threejs.org/), [GSAP](https://gsap.com/standard-license/) y las fuentes Inter y Sora de Fontsource. Se incluyen los avisos de licencia de Three.js y las fuentes en la compilación.
 
 ---
 
@@ -22,7 +52,7 @@ HTML + CSS + JavaScript vanilla. **Cero dependencias** (ni build, ni jQuery, ni 
   - 💰 Double GO ($400 si caes exacto en SALIDA)
   - 🔇 Sin subastas
   - ⚡ Modo rápido (animaciones 2× más rápidas)
-- **Avatares físicos**: 8 fichas distintas (sombrero, auto, perro, barco, zapato, dedal, plancha, tren)
+- **Avatares** con 15 fichas seleccionables
 - **Subastas** completas cuando un jugador no compra una propiedad
 - **Flujo de dobles correcto**: al caer en propiedad libre, el segundo tiro queda bloqueado hasta resolver compra o subasta (regla de mesa)
 - **Tradeo** entre jugadores: dinero + propiedades + cartas de "Salir de la cárcel"
@@ -67,7 +97,7 @@ HTML + CSS + JavaScript vanilla. **Cero dependencias** (ni build, ni jQuery, ni 
 
 ---
 
-## Cómo jugar
+## Cómo jugar en la vista ligera
 
 ```text
 1. Clona o descarga el repo.
@@ -165,20 +195,20 @@ window.__AUTO_ROLL_MS = 10000;
 
 ---
 
-## Stack técnico
+## Motor compartido y vista ligera
 
 - **HTML5** semántico + `<!DOCTYPE html>` + meta CSP + Web App Manifest (PWA instalable)
 - **CSS** vanilla con custom properties (`:root`) — un solo archivo de ~5600 líneas
   - Sistema de temas con tokens (`--surface`, `--ink`, `--accent`, `--ledger-bg-start`…)
   - `@media (prefers-color-scheme: dark)` + clases `.theme-light` / `.theme-dark` para forzar
-- **JavaScript** ES5-compatible (sin Babel ni transpilador) — **100% vanilla DOM, sin jQuery**
+- **JavaScript** con DOM nativo y sin jQuery
   - **5 módulos de motor**: `engine.js` + `players.js` + `animations.js` + `render.js` + `monopoly.js`
   - **Web Worker** (`ai-worker.js`) para no bloquear el hilo principal en evaluación de trades de IA
   - **Service Worker** (`sw.js`) cache-first para funcionar offline tras la primera carga
 - **Web Audio API** + HTMLAudioElement para SFX y música
 - **Cache busting** vía `?v=YYYYMMDDx` en los `<script>`/`<link>` para invalidar tras releases
 
-Sin build tools, sin npm install, sin transpilation, sin bundler.
+La vista ligera puede abrirse sin instalar herramientas de desarrollo.
 Funciona offline una vez cargado (PWA).
 
 ---
@@ -204,7 +234,7 @@ Cada test es independiente: `node tools/tests/01-setup-to-game.js` etc.
 
 ## Compatibilidad
 
-Probado en Edge / Chrome / Firefox modernos. iOS Safari requiere primer gesto del usuario antes de reproducir audio (manejado automáticamente). El layout escala via `fitStage()` a viewport landscape o portrait (rota 90° en mobile vertical).
+La vista 3D necesita WebGL 2. El navegador puede exigir un gesto del usuario antes de reproducir audio. La vista ligera usa `fitStage()` y la ciudad 3D mantiene controles adaptables en orientación vertical y horizontal.
 
 ---
 

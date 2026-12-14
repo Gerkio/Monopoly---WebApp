@@ -29,7 +29,16 @@ var UI = (function () {
 			e.style.display = __naturalDisplay(e);
 		}
 	}
-	function $hide(id) { var e = document.getElementById(id); if (e) e.style.display = "none"; }
+	function $hide(id) {
+		var e = document.getElementById(id);
+		if (!e) return;
+		if (e.fadeVersion) {
+			e.fadeVersion++;
+			e.style.opacity = "";
+			e.style.transition = "";
+		}
+		e.style.display = "none";
+	}
 	function $on(idOrEl, ev, fn) {
 		var e = typeof idOrEl === "string" ? document.getElementById(idOrEl) : idOrEl;
 		if (e) e.addEventListener(ev, fn);
@@ -37,9 +46,11 @@ var UI = (function () {
 	function $fadeOut(id, ms, done) {
 		var e = document.getElementById(id);
 		if (!e) { if (done) done(); return; }
+		var version = e.fadeVersion = (e.fadeVersion || 0) + 1;
 		e.style.transition = "opacity " + ms + "ms";
 		e.style.opacity = "0";
 		setTimeout(function () {
+			if (version !== e.fadeVersion) return;
 			e.style.display = "none";
 			e.style.opacity = "";
 			e.style.transition = "";
@@ -49,6 +60,7 @@ var UI = (function () {
 	function $fadeIn(id, ms, done) {
 		var e = document.getElementById(id);
 		if (!e) { if (done) done(); return; }
+		var version = e.fadeVersion = (e.fadeVersion || 0) + 1;
 		e.style.opacity = "0";
 		// Use the same smart-display path as $show so CSS `display: none` doesn't trap us.
 		e.style.display = "";
@@ -56,9 +68,11 @@ var UI = (function () {
 			e.style.display = __naturalDisplay(e);
 		}
 		requestAnimationFrame(function () {
+			if (version !== e.fadeVersion) return;
 			e.style.transition = "opacity " + ms + "ms";
 			e.style.opacity = "1";
 			if (done) setTimeout(function () {
+				if (version !== e.fadeVersion) return;
 				e.style.transition = "";
 				e.style.opacity = "";
 				done();
@@ -206,7 +220,12 @@ var UI = (function () {
 			// Don't hijack typing in inputs/selects/textareas.
 			var t = e.target;
 			var tag = (t && t.tagName) ? t.tagName.toLowerCase() : '';
-			if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+			if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'button' || tag === 'a') return;
+			if (window.City?.active && (window.GameState.walking || document.body.dataset.phase === 'setup')) return;
+			if (isVisible('popupwrap') || isVisible('popupbackground')) {
+				if (e.key === 'Escape') document.getElementById('popupno')?.click();
+				return;
+			}
 
 			if (e.key === 'Escape') {
 				// Route legacy popup/stats closes through helpers so focus is
@@ -412,6 +431,7 @@ var UI = (function () {
 var Sound = (function () {
 	var ctx = null;
 	var enabled = true;     // browser-level (AudioContext available)
+	var effectBus, fxLevel = 1, musicLevel = 1;
 	var muted = false;      // user-level (mute button)
 
 	// Restore mute preference from localStorage.
@@ -436,13 +456,16 @@ var Sound = (function () {
 				var AC = window.AudioContext || window.webkitAudioContext;
 				if (!AC) { enabled = false; return null; }
 				ctx = new AC();
+				effectBus = ctx.createGain();
+				effectBus.gain.value = fxLevel;
+				effectBus.connect(ctx.destination);
 			} catch (e) { enabled = false; return null; }
 		}
 		// Browsers (Chrome, Safari) start the context in `suspended` and only
 		// resume on user-gesture-triggered resume(). Without this, osc.start()
 		// is silent on iOS/Safari and Chrome may also silently throw the
 		// first sound away.
-		if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+		if (ctx.state === 'suspended' && typeof ctx.resume === 'function' && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
 			try { ctx.resume(); } catch (e) {}
 		}
 		return ctx;
@@ -462,7 +485,7 @@ var Sound = (function () {
 		gain.gain.setValueAtTime(volume, t);
 		gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
 		osc.connect(gain);
-		gain.connect(c.destination);
+		gain.connect(effectBus);
 		osc.start(t);
 		osc.stop(t + duration);
 	}
@@ -484,6 +507,37 @@ var Sound = (function () {
 		}
 	}
 
+	var _moveNoiseBuf = null;
+	var _diceLandNoiseBuf = null;
+
+	function getMoveNoiseBuffer(c) {
+		if (_moveNoiseBuf && _moveNoiseBuf.sampleRate === c.sampleRate) return _moveNoiseBuf;
+		var dur = 0.045;
+		var bufSize = Math.floor(c.sampleRate * dur);
+		var buf = c.createBuffer(1, bufSize, c.sampleRate);
+		var data = buf.getChannelData(0);
+		for (var i = 0; i < bufSize; i++) {
+			var k = 1 - i / bufSize;
+			data[i] = (Math.random() * 2 - 1) * k * k * k * k;
+		}
+		_moveNoiseBuf = buf;
+		return buf;
+	}
+
+	function getDiceLandNoiseBuffer(c) {
+		if (_diceLandNoiseBuf && _diceLandNoiseBuf.sampleRate === c.sampleRate) return _diceLandNoiseBuf;
+		var dur = 0.09;
+		var bufSize = Math.floor(c.sampleRate * dur);
+		var buf = c.createBuffer(1, bufSize, c.sampleRate);
+		var data = buf.getChannelData(0);
+		for (var i = 0; i < bufSize; i++) {
+			var k = 1 - i / bufSize;
+			data[i] = (Math.random() * 2 - 1) * k * k * k;
+		}
+		_diceLandNoiseBuf = buf;
+		return buf;
+	}
+
 	// Token landing on a cell: dry "tock" — wooden piece on cardboard.
 	// Built from two layers played simultaneously:
 	//   (1) a short filtered noise burst → the click of cardboard contact
@@ -495,24 +549,16 @@ var Sound = (function () {
 		var t = c.currentTime;
 
 		// (1) Noise burst, ~45 ms, filtered down low so it reads as a thud
-		// not a hiss. Fades out fast with a quartic curve.
-		var dur = 0.045;
-		var bufSize = Math.floor(c.sampleRate * dur);
-		var buf = c.createBuffer(1, bufSize, c.sampleRate);
-		var data = buf.getChannelData(0);
-		for (var i = 0; i < bufSize; i++) {
-			var k = 1 - i / bufSize;
-			data[i] = (Math.random() * 2 - 1) * k * k * k * k;
-		}
+		// not a hiss. Reuses cached AudioBuffer to eliminate GC pressure.
 		var noise = c.createBufferSource();
-		noise.buffer = buf;
+		noise.buffer = getMoveNoiseBuffer(c);
 		var lp = c.createBiquadFilter();
 		lp.type = 'lowpass';
 		lp.frequency.value = 700;
 		lp.Q.value = 0.8;
 		var noiseGain = c.createGain();
 		noiseGain.gain.value = 0.18;
-		noise.connect(lp).connect(noiseGain).connect(c.destination);
+		noise.connect(lp).connect(noiseGain).connect(effectBus);
 		noise.start(t);
 
 		// (2) Wood-body pulse: sine at ~180 Hz, decays in 60 ms.
@@ -522,7 +568,7 @@ var Sound = (function () {
 		var oscGain = c.createGain();
 		oscGain.gain.setValueAtTime(0.10, t);
 		oscGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-		osc.connect(oscGain).connect(c.destination);
+		osc.connect(oscGain).connect(effectBus);
 		osc.start(t);
 		osc.stop(t + 0.07);
 	}
@@ -534,24 +580,16 @@ var Sound = (function () {
 		var c = ensureCtx();
 		if (!c) return;
 		var t = c.currentTime;
-		// Filtered noise burst — heavier than move()'s tick.
-		var dur = 0.09;
-		var bufSize = Math.floor(c.sampleRate * dur);
-		var buf = c.createBuffer(1, bufSize, c.sampleRate);
-		var data = buf.getChannelData(0);
-		for (var i = 0; i < bufSize; i++) {
-			var k = 1 - i / bufSize;
-			data[i] = (Math.random() * 2 - 1) * k * k * k;
-		}
+		// Filtered noise burst — reuses cached buffer.
 		var noise = c.createBufferSource();
-		noise.buffer = buf;
+		noise.buffer = getDiceLandNoiseBuffer(c);
 		var lp = c.createBiquadFilter();
 		lp.type = 'lowpass';
 		lp.frequency.value = 520;
 		lp.Q.value = 1.0;
 		var noiseGain = c.createGain();
 		noiseGain.gain.value = 0.22;
-		noise.connect(lp).connect(noiseGain).connect(c.destination);
+		noise.connect(lp).connect(noiseGain).connect(effectBus);
 		noise.start(t);
 		// Low body resonance — deeper than the standard token tock.
 		var osc = c.createOscillator();
@@ -560,7 +598,7 @@ var Sound = (function () {
 		var oscGain = c.createGain();
 		oscGain.gain.setValueAtTime(0.14, t);
 		oscGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-		osc.connect(oscGain).connect(c.destination);
+		osc.connect(oscGain).connect(effectBus);
 		osc.start(t);
 		osc.stop(t + 0.18);
 	}
@@ -584,7 +622,7 @@ var Sound = (function () {
 		gain.gain.setValueAtTime(0.05, t);
 		gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
 		osc.connect(gain);
-		gain.connect(c.destination);
+		gain.connect(effectBus);
 		osc.start(t);
 		osc.stop(t + 0.16);
 	}
@@ -602,7 +640,7 @@ var Sound = (function () {
 			osc.frequency.value = freq;
 			gain.gain.setValueAtTime(0.045, t + i * 0.04);
 			gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.04 + 0.55);
-			osc.connect(gain).connect(c.destination);
+			osc.connect(gain).connect(effectBus);
 			osc.start(t + i * 0.04);
 			osc.stop(t + i * 0.04 + 0.6);
 		});
@@ -621,7 +659,7 @@ var Sound = (function () {
 			osc.frequency.value = freq;
 			gain.gain.setValueAtTime(0.05, t + i * 0.07);
 			gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.22);
-			osc.connect(gain).connect(c.destination);
+			osc.connect(gain).connect(effectBus);
 			osc.start(t + i * 0.07);
 			osc.stop(t + i * 0.07 + 0.24);
 		});
@@ -662,7 +700,7 @@ var Sound = (function () {
 		if (now - (__lastPlay[key] || 0) < 120) return;
 		__lastPlay[key] = now;
 		var a = getSample(key, src);
-		a.volume = (typeof vol === 'number') ? vol : 1.0;
+		a.volume = fxLevel * (typeof vol === 'number' ? vol : 1.0);
 		try { a.currentTime = 0; } catch (e) {}
 		var p = a.play();
 		if (p && typeof p.catch === 'function') p.catch(function () {});
@@ -730,7 +768,7 @@ var Sound = (function () {
 		m.volume = 0;
 		var p = m.play();
 		if (p && typeof p.catch === 'function') p.catch(function () {});
-		fadeTo(m, musicTargetVol, 800);
+		fadeTo(m, musicTargetVol * musicLevel, 800);
 	}
 	function stopMusic() {
 		if (!music) return;
@@ -774,12 +812,17 @@ var Sound = (function () {
 				// User un-muted — resume the active track from where it was.
 				var p = music.play();
 				if (p && typeof p.catch === 'function') p.catch(function () {});
-				fadeTo(music, musicTargetVol, 400);
+				fadeTo(music, musicTargetVol * musicLevel, 400);
 			}
 		}
 	};
 
 	return {
+		setMix: function (musicVol, fxVol) {
+			musicLevel = musicVol; fxLevel = fxVol;
+			if (effectBus) effectBus.gain.value = fxVol;
+			if (music && !muted) fadeTo(music, musicTargetVol * musicLevel, 180);
+		},
 		dice: dice, move: move, money: money, ding: ding, coin: coin,
 		diceLand: diceLand,
 		// Recorded samples

@@ -228,8 +228,7 @@ function __aiLiquidity(playerIdx) {
 		var sq = square[i];
 		if (sq.owner !== playerIdx) continue;
 		if (!sq.mortgage && sq.house === 0 && !sq.hotel) liq += Math.round(sq.price * 0.5);
-		if (sq.house > 0) liq += sq.house * Math.round((sq.houseprice || 0) * 0.5);
-		if (sq.hotel)     liq += 5 * Math.round((sq.houseprice || 0) * 0.5);
+		liq += (sq.hotel ? 5 : sq.house || 0) * Math.round((sq.houseprice || 0) * 0.5);
 	}
 	return liq;
 }
@@ -436,6 +435,7 @@ function AIEasy(p) {
 		// Newly-learned rule: don't gift a monopoly. Even a "kid" notices
 		// after losing once. Refuse unless overcompensated by a lot.
 		if (__aiTradeGivesOpponentMonopoly(initiator.index, prop) && roughValue < 200) {
+			this.lastRejectReason = (typeof t === 'function') ? t('trade.reasonMonopoly') : "I won't give you a monopoly.";
 			return false;
 		}
 		// Slightly biased toward accepting (kids love trading cards).
@@ -453,6 +453,7 @@ function AIEasy(p) {
 					tradeObj.getCommunityChestJailCard(), tradeObj.getChanceJailCard());
 			}
 		}
+		this.lastRejectReason = (typeof t === 'function') ? t('trade.reasonBadValue') : "The offered value is too low.";
 		return false;
 	};
 
@@ -641,6 +642,7 @@ function AINormal(p) {
 		// Strategic consideration (low intensity): avoid giving opponent a
 		// monopoly unless they're paying way over value.
 		if (__aiTradeGivesOpponentMonopoly(initiator.index, prop) && tradeValue < 100) {
+			this.lastRejectReason = (typeof t === 'function') ? t('trade.reasonMonopoly') : "I won't give you a monopoly.";
 			return false;
 		}
 
@@ -674,6 +676,7 @@ function AINormal(p) {
 			return new Trade(initiator, recipient, counterMoney, prop,
 				tradeObj.getCommunityChestJailCard(), tradeObj.getChanceJailCard());
 		}
+		this.lastRejectReason = (typeof t === 'function') ? t('trade.reasonBadValue') : "The offered value is too low.";
 		return false;
 	};
 
@@ -1053,6 +1056,7 @@ function AIHard(p) {
 		// HARD REFUSAL: if this trade hands the initiator a monopoly, only
 		// accept if obscenely overcompensated.
 		if (__aiTradeGivesOpponentMonopoly(initiator.index, prop) && tradeValue < 350) {
+			this.lastRejectReason = (typeof t === 'function') ? t('trade.reasonMonopoly') : "I won't give you a monopoly.";
 			return false;
 		}
 
@@ -1130,6 +1134,7 @@ function AIHard(p) {
 			return new Trade(initiator, recipient, counterMoney, prop,
 				tradeObj.getCommunityChestJailCard(), tradeObj.getChanceJailCard());
 		}
+		this.lastRejectReason = (typeof t === 'function') ? t('trade.reasonBadValue') : "The offered value is too low.";
 		return false;
 	};
 
@@ -1198,7 +1203,9 @@ function AIHard(p) {
 				// Endgame: spend down to a thinner reserve to fund hotels fast.
 				var rsv = endgame ? Math.max(80, reserve() - 200) : reserve();
 				if (p.money < square[leastIdx].houseprice + rsv) break;
-				buyHouse(leastIdx);
+				// Supply limits can prevent construction even with enough cash.
+				// A failed attempt leaves the same lot as the cheapest candidate.
+				if (buyHouse(leastIdx) === false || square[leastIdx].house <= leastH) break;
 			}
 		}
 
@@ -1206,9 +1213,7 @@ function AIHard(p) {
 		// where we own N-1 of a non-utility group AND haven't pitched the
 		// owner in the last few turns, try a fresh pitch. Cooldown is N turns,
 		// not permanent — situations change (opponent gets more cash, etc).
-		__pitchTradeIfWorthwhile();
-
-		return false;
+		return __pitchTradeIfWorthwhile();
 	};
 
 	// Turn-counter cooldown: pitchedTradeTo[ownerIdx] = turnNumber when we
@@ -1509,8 +1514,7 @@ function __aiNetWorth(playerIdx) {
 		var sq = square[i];
 		if (sq.owner !== playerIdx) continue;
 		net += sq.mortgage ? Math.round(sq.price * 0.45) : sq.price;
-		if (sq.house > 0) net += sq.house * (sq.houseprice || 0);
-		if (sq.hotel)     net += 5 * (sq.houseprice || 0);
+		net += (sq.hotel ? 5 : sq.house || 0) * (sq.houseprice || 0);
 	}
 	if (player[playerIdx].communityChestJailCard) net += 25;
 	if (player[playerIdx].chanceJailCard)         net += 25;
@@ -1587,7 +1591,7 @@ function AIAdaptive(p) {
 				};
 				// Keep the local history in sync so the sync fallback uses the
 				// same baseline as the worker did.
-				if (Array.isArray(d.history)) scoreHistory = d.history.slice();
+				if (Array.isArray(d.history)) scoreHistory = d.history.slice(-4);
 			};
 			__worker.onerror = function () { __worker = null; };
 		}
