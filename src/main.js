@@ -67,7 +67,8 @@ const api = {
     const parent = rows[0].parentNode
     for (const row of rows) {
       const s = square[row.dataset.propertyIndex]
-      const visible = filter.value === 'all' || (filter.value === 'mortgage' ? s.mortgage : s.house > 0)
+      const visible =
+        filter.value === 'all' || (filter.value === 'mortgage' ? s.mortgage : s.house > 0)
       row.hidden = !visible
       const input = row.querySelector('input')
       input.ariaLabel = s.name
@@ -81,7 +82,9 @@ const api = {
   event(type, p, n, q) {
     if (!match || !p) return
     try {
-      const previous = profile.xp
+      const previous = profile.xp,
+        firstGroup = GameConfig.edition === 'medellin' && !match.flowered,
+        groups = profile.totals.group
       match.event(type, p, n, q)
       if (!api.active) return
       if (profile.xp > previous && type !== 'win') {
@@ -98,7 +101,16 @@ const api = {
         setTimeout(() => reward.remove(), 2400)
       }
       board.event(type, p, n)
+      if (firstGroup && profile.totals.group > groups) {
+        match.flowered = true
+        board.event('flowers', p, n)
+        const toast = make('div', body, 'ct-reward', tr('¡Qué nota! Grupo completo', 'Full group!'))
+        toast.classList.add('ct-group-toast')
+        toast.setAttribute('role', 'status')
+        setTimeout(() => toast.remove(), 2000)
+      }
       audio.event(type)
+
       if (type === 'bid' && $('ct-bids'))
         make('span', $('ct-bids'), '', p.name + '  $' + n).scrollIntoView({
           block: 'nearest',
@@ -125,7 +137,12 @@ const api = {
         })
       window.dispatchEvent(
         new CustomEvent('city-action', {
-          detail: { type, id: ++dispatchId, round: match.round, playerId: match.records.get(p)?.id },
+          detail: {
+            type,
+            id: ++dispatchId,
+            round: match.round,
+            playerId: match.records.get(p)?.id,
+          },
         }),
       )
     } catch (e) {
@@ -213,18 +230,31 @@ function animate(build, done) {
     fallback(e)
   }
 }
+const cityEvents = new AbortController()
 function fallback(err) {
+  if (cityEvents.signal.aborted) return
+  cityEvents.abort()
   if (err) console.warn('City view unavailable', err)
   api.active = false
   body.classList.remove('city', 'ct-busy')
+  delete body.dataset.edition
+  delete body.dataset.sky
+  delete body.dataset.step
   dialog?.close()
+  dialog?.remove()
   nav?.remove()
   menu?.remove()
   host?.remove()
   $('ct-filter')?.remove()
   for (const row of document.querySelectorAll('#owned tr[hidden]')) row.hidden = false
-  audio?.dispose()
-  board?.dispose()
+  for (const resource of [audio, board]) {
+    try {
+      resource?.dispose()
+    } catch (error) {
+      console.warn('City cleanup failed', error)
+    }
+  }
+  audio = null
   board = null
   fitStage()
   if (match) updatePosition()
@@ -245,7 +275,18 @@ function rank() {
 }
 function labels() {
   if (!api.active) return
-  $('ct-name').textContent = match ? tr('Ronda ', 'Round ') + match.round : 'DISTRICT  /  3D'
+  const ny = GameConfig.edition === 'nyc',
+    med = GameConfig.edition === 'medellin'
+  body.dataset.edition = GameConfig.edition
+  const edition = med
+    ? 'Medellín'
+    : ny
+      ? tr('Nueva York', 'New York')
+      : tr('Cl\u00e1sico', 'Classic')
+  $('ct-name').dataset.board = edition.toUpperCase()
+  $('ct-name').textContent = match
+    ? tr('Ronda ', 'Round ') + match.round
+    : edition.toUpperCase() + '  /  3D'
   $('ct-collection').textContent = match ? tr('Tablero', 'Board') : tr('Colección', 'Collection')
   $('ct-display').textContent = tr('Gráficos', 'Display')
   $('ct-guide').textContent = match ? tr('Resumen', 'Summary') : tr('Cómo jugar', 'How to play')
@@ -259,17 +300,34 @@ function labels() {
   if (match) return
   $('ct-hero').replaceChildren()
   const hero = $('ct-hero')
-  make('span', hero, 'ct-kicker', tr('ESTRATEGIA   /   2–8 JUGADORES', 'STRATEGY   /   2–8 PLAYERS'))
+  make(
+    'span',
+    hero,
+    'ct-kicker',
+    med
+      ? tr('MEDELLÍN   /   DE LOMA EN LOMA', 'MEDELLÍN   /   HILL TO HILL')
+      : tr('ESTRATEGIA   /   2–8 JUGADORES', 'STRATEGY   /   2–8 PLAYERS'),
+  )
   const title = make('h1', hero, '', tr('Distrito', 'Capital'))
   make('span', title, '', tr('Capital', 'District'))
   make(
     'p',
     hero,
     '',
-    tr(
-      'Compra terrenos, negocia y transforma la ciudad con cada tirada.',
-      'Buy land, make deals and shape the city with every roll.',
-    ),
+    med
+      ? tr(
+          '¿Quiubo, pues? Armá el parche, tirá los dados y hacé negocios de la Placita a la Milla de Oro.',
+          'Gather your friends and roll through the valley from La Placita to Milla de Oro.',
+        )
+      : ny
+        ? tr(
+            'Entre taxis y rascacielos, conquista Nueva York manzana a manzana.',
+            'From yellow cabs to skyscrapers, take New York one block at a time.',
+          )
+        : tr(
+            'Compra terrenos, negocia y transforma la ciudad con cada tirada.',
+            'Buy land, make deals and shape the city with every roll.',
+          ),
   )
   button(hero, tr('Nueva partida   →', 'New game   →'), () => wizard(1), 'ct-primary')
   const extras = make('div', hero, 'ct-extras')
@@ -287,9 +345,12 @@ function wizard(n) {
     'h2',
     menu,
     '',
-    [null, tr('Escenario', 'Board'), tr('Jugadores', 'Players'), tr('Reglas de la casa', 'House rules')][
-      n
-    ],
+    [
+      null,
+      tr('Escenario', 'Board'),
+      tr('Jugadores', 'Players'),
+      tr('Reglas de la casa', 'House rules'),
+    ][n],
   )
   if (n < 3) button(menu, tr('Continuar  →', 'Continue  →'), () => wizard(n + 1), 'ct-primary')
   if (n === 3) $('house-rules-block').open = true
@@ -299,9 +360,26 @@ function wizard(n) {
 function inspect(i) {
   if (!match || GameState.walking) return
   const sq = square[i]
-  popup(sq.name)
+  popup(sq.fullName || sq.name)
   const band = make('div', dialog, 'ct-band')
-  band.style.backgroundColor = sq.color
+  const ed = GameConfig.edition
+  const fallbackColor =
+    ed === 'medellin'
+      ? sq.groupNumber === 1
+        ? '#75be76'
+        : '#f3ba2c'
+      : ed === 'nyc'
+        ? sq.groupNumber === 1
+          ? '#ffbe23'
+          : sq.groupNumber === 2
+            ? '#8ad7e7'
+            : '#ffda66'
+        : sq.groupNumber === 1
+          ? '#a5bbce'
+          : sq.groupNumber === 2
+            ? '#49cbdc'
+            : '#f8d172'
+  band.style.backgroundColor = sq.groupNumber >= 3 ? sq.color : fallbackColor
   make(
     'p',
     dialog,
@@ -328,7 +406,9 @@ function inspect(i) {
         dialog,
         '',
         sq.groupNumber === 1
-          ? tr('Alquiler según estaciones', 'Rent by stations') + ' · $25 / $50 / $100 / $200'
+          ? GameConfig.edition === 'medellin'
+            ? tr('Alquiler según transportes', 'Rent by transports') + ' · $25 / $50 / $100 / $200'
+            : tr('Alquiler según estaciones', 'Rent by stations') + ' · $25 / $50 / $100 / $200'
           : tr('Alquiler según tirada', 'Rent by roll') + ' · ×4 / ×10',
       )
     rows.forEach(([a, b]) => line(a, '$' + b))
@@ -356,7 +436,7 @@ function index() {
       i + '  ·  ' + s.name,
       s.owner ? player[s.owner].name : s.price ? '$' + s.price : '',
       s.mortgage ? tr('Hipoteca', 'Mortgage') : '',
-      s.house ? '⌂ ' + s.house : '',
+      s.hotel ? 'Hotel' : s.house ? '⌂ ' + s.house : '',
       owners,
     ]
       .filter(Boolean)
@@ -459,7 +539,10 @@ function gallery() {
     show(0)
   }
   const controls = make('div', stage, 'ct-switch')
-  button(controls, '↶', () => board.rotate(-1)).ariaLabel = tr('Girar a la izquierda', 'Rotate left')
+  button(controls, '↶', () => board.rotate(-1)).ariaLabel = tr(
+    'Girar a la izquierda',
+    'Rotate left',
+  )
   const toggle = button(controls, '', () => {
     moving = !moving
     update()
@@ -487,16 +570,31 @@ function collection() {
   bar.max = 250
   bar.value = level(profile.xp) === 10 ? 250 : profile.xp % 250
   settings(['sky', 'finish', 'dice', 'coins', 'finale'])
+  const wins = profile.totals
+  line(
+    tr('Victorias por tablero', 'Wins by board'),
+    tr('Clásico', 'Classic') +
+      ' ' +
+      wins.classic +
+      ' · ' +
+      tr('Nueva York', 'New York') +
+      ' ' +
+      wins.nyc +
+      ' · Medellín ' +
+      wins.medellin,
+  )
   make('h3', dialog, '', tr('Logros', 'Achievements'))
   const badges = tr(
-    'Primera compra|Grupo completo|Primer hotel|5 subastas ganadas|10 intercambios|Victoria|Victoria en ambas ediciones|Vencer a la IA difícil|Cobrar $500 de alquiler|Salir de números rojos',
-    'First purchase|Complete a group|First hotel|Win 5 auctions|Make 10 trades|Victory|Win both editions|Beat hard AI|Collect $500 rent|Recover from debt',
+    'Primera compra|Grupo completo|Primer hotel|5 subastas ganadas|10 intercambios|Victoria|Victoria en Clásico y Nueva York|Vencer a la IA difícil|Cobrar $500 de alquiler|Salir de números rojos',
+    'First purchase|Complete a group|First hotel|Win 5 auctions|Make 10 trades|Victory|Win Classic and New York|Beat hard AI|Collect $500 rent|Recover from debt',
   )
   badges.split('|').forEach((name, i) => line(name, profile.badges[i] || '—'))
   button(dialog, tr('Exportar', 'Export'), () => {
     const link = document.createElement('a')
     link.download = 'district.json'
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(profile)], { type: 'application/json' }))
+    link.href = URL.createObjectURL(
+      new Blob([JSON.stringify(profile)], { type: 'application/json' }),
+    )
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   })
@@ -574,11 +672,12 @@ function summary() {
   }
 }
 function init() {
+  const { signal } = cityEvents
   if (location.protocol === 'file:' || new URLSearchParams(location.search).has('light')) return
   try {
     window.City = api
     host = make('div', body, 'ct-board')
-    board = createBoard(host, prefs, inspect, fallback)
+    board = createBoard(host, prefs, inspect, fallback, (type) => audio?.event(type))
     audio = cityAudio(prefs)
     Sound.setMix(prefs.music / 4, prefs.fx / 4)
     nav = make('nav', body, 'ct-nav')
@@ -603,27 +702,35 @@ function init() {
       api.assets()
       updateOption()
     }
-    $('owned').addEventListener('click', (e) => {
-      if (!api.active) return
-      const row = e.target.closest('[data-property-index]')
-      if (row) board.select(+row.dataset.propertyIndex)
-    })
+    $('owned').addEventListener(
+      'click',
+      (e) => {
+        if (!api.active) return
+        const row = e.target.closest('[data-property-index]')
+        if (row) board.select(+row.dataset.propertyIndex)
+      },
+      { signal },
+    )
     make('div', host, 'ct-copy').id = 'ct-hero'
     body.classList.add('city')
     api.active = true
     fitStage()
     labels()
-    $('edition-select').addEventListener('change', () => {
-      if (!api.active) return
-      const url = new URL(location.href)
-      url.searchParams.set('edition', $('edition-select').value)
-      url.hash = 'board-setup'
-      try {
-        localStorage.setItem('monopoly:edition', $('edition-select').value)
-        sessionStorage.setItem('district-preset', $('preset-select').value)
-      } catch {}
-      location.replace(url)
-    })
+    $('edition-select').addEventListener(
+      'change',
+      () => {
+        if (!api.active) return
+        const url = new URL(location.href)
+        url.searchParams.set('edition', $('edition-select').value)
+        url.hash = 'board-setup'
+        try {
+          localStorage.setItem('monopoly:edition', $('edition-select').value)
+          sessionStorage.setItem('district-preset', $('preset-select').value)
+        } catch {}
+        location.replace(url)
+      },
+      { signal },
+    )
     if (location.hash === '#board-setup') {
       history.replaceState(null, '', location.pathname + location.search)
       try {
@@ -636,12 +743,16 @@ function init() {
       } catch {}
       wizard(1)
     }
-    $('landed').addEventListener('click', (e) => {
-      if (!api.active || !e.target.closest('.statscellcolor')) return
-      e.preventDefault()
-      hidedeed()
-      inspect(player[turn].position)
-    })
+    $('landed').addEventListener(
+      'click',
+      (e) => {
+        if (!api.active || !e.target.closest('.statscellcolor')) return
+        e.preventDefault()
+        hidedeed()
+        inspect(player[turn].position)
+      },
+      { signal },
+    )
     document.addEventListener(
       'click',
       (e) => {
@@ -650,21 +761,34 @@ function init() {
           e.preventDefault()
         }
       },
-      true,
+      { capture: true, signal },
     )
-    new MutationObserver(() => {
+    const languageObserver = new MutationObserver(() => {
       board?.invalidate()
       labels()
-    }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) action?.timeline?.progress(1)
     })
-    document.querySelector('.skip-link').addEventListener('click', (e) => {
-      if (api.active && match) {
-        e.preventDefault()
-        index()
-      }
+    languageObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['lang'],
     })
+    signal.addEventListener('abort', () => languageObserver.disconnect(), { once: true })
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) action?.timeline?.progress(1)
+      },
+      { signal },
+    )
+    document.querySelector('.skip-link').addEventListener(
+      'click',
+      (e) => {
+        if (api.active && match) {
+          e.preventDefault()
+          index()
+        }
+      },
+      { signal },
+    )
   } catch (e) {
     fallback(e)
   }

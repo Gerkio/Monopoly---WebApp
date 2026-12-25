@@ -1,8 +1,9 @@
+import { valley, valleyMotion, paisaStreet, paisaBuilding } from './medellin.js'
 import * as T from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { die, bevel } from './dice.js'
 import { gsap } from 'gsap'
-import { tile, seat, faces, rotations, route } from './layout.mjs'
-import { sculpt, token, building, district } from './models.js'
+import { tile, seat, rotations, route } from './layout.mjs'
+import { sculpt, token, building, district, circuit } from './models.js'
 import { lighting } from './lighting.js'
 
 const pi = Math.PI,
@@ -14,14 +15,14 @@ const shades = [
   '#f8d172',
   '#a5bbce',
   '#49cbdc',
-  '#c38151',
+  '#b5744a',
   '#6dcaff',
   '#eb64b0',
   '#ff983e',
-  '#f35b50',
+  '#ec4449',
   '#ffd44d',
   '#28b887',
-  '#6178fc',
+  '#4867ef',
 ]
 function texture(size, paint) {
   const canvas = document.createElement('canvas')
@@ -37,95 +38,152 @@ function top(map, w, h) {
   plane.rotation.x = -pi / 2
   return plane
 }
-function die() {
-  const body = new T.Mesh(
-    new RoundedBoxGeometry(0.88, 0.88, 0.88, 3, 0.093),
-    new T.MeshStandardMaterial({ roughness: 0.29 }),
-  )
-  body.castShadow = true
-  const pips = sculpt((add, b, s, o) => {
-    const orientations = [
-      [0, pi / 2],
-      [0, -pi / 2],
-      [-pi / 2, 0],
-      [pi / 2, 0],
-      [0, 0],
-      [0, pi],
-    ]
-    faces.forEach((n, i) => {
-      const points = n % 2 ? [[0, 0]] : []
-      if (n > 1) points.push([-1, 1], [1, -1])
-      if (n > 3) points.push([1, 1], [-1, -1])
-      if (n === 6) points.push([1, 0], [-1, 0])
-      for (const [x, y] of points) {
-        const v = new T.Vector3(x * 0.231, y * 0.231, 0.43).applyEuler(
-          new T.Euler(...orientations[i], 0),
-        )
-        o(n === 1 ? 0xd54c39 : 0x0e1b34, v.x, v.y, v.z, 0.141, 0.141, 0.141)
-      }
-    })
-  })
-  body.add(pips)
-  return body
-}
 function sign(ctx, text, x, y, size, width, color) {
   ctx.fillStyle = color
   ctx.textAlign = 'center'
   ctx.font = '900 ' + size + 'px Arial'
   ctx.fillText(text, x, y, width)
 }
-function drawTiles(ctx, slots, es) {
+function drawTiles(ctx, slots, es, ny, med) {
   slots.forEach((s, i) => {
     const { owner, mortgage, groupNumber: g } = s
     ctx.save()
     ctx.translate((i % 8) * 256, Math.floor(i / 8) * 256)
-    ctx.fillStyle = mortgage ? '#99abbc' : i % 10 ? '#fff4db' : '#ffe2a3'
+    const paper = ctx.createLinearGradient(0, 0, 30, 256)
+    paper.addColorStop(
+      0,
+      med
+        ? i % 10
+          ? '#fff4db'
+          : '#ffdf63'
+        : ny
+          ? i % 10
+            ? '#243e5b'
+            : '#ffda66'
+          : i % 10
+            ? '#fffef8'
+            : '#fff1ca',
+    )
+    paper.addColorStop(
+      1,
+      med
+        ? i % 10
+          ? '#f3e3bf'
+          : '#f2bd30'
+        : ny
+          ? i % 10
+            ? '#112339'
+            : '#ffa91b'
+          : i % 10
+            ? '#f2ead7'
+            : '#ffcf7e',
+    )
+    ctx.fillStyle = mortgage ? '#99abbc' : paper
     ctx.fillRect(0, 0, 256, 256)
-    const color = shades[g] || shades[0]
+    const color =
+      med && g < 3
+        ? g === 1
+          ? '#75be76'
+          : '#f3ba2c'
+        : ny
+          ? g >= 3
+            ? s.color
+            : g === 1
+              ? '#ffbe23'
+              : '#8ad7e7'
+          : shades[g] || shades[0]
     ctx.fillStyle = color
-    ctx.fillRect(0, 0, 256, 62)
-    const dark = '#192d48'
-    const labels = {
-      0: es ? 'SALIDA' : 'GO',
-      10: es ? 'CÁRCEL' : 'JAIL',
-      20: es ? 'PARQUEO' : 'PARKING',
-      30: es ? 'A PRISIÓN' : 'TO JAIL',
+    ctx.fillRect(0, 0, 256, 58)
+    ctx.fillStyle = '#12284033'
+    ctx.fillRect(0, 58, 256, 4)
+    ctx.fillStyle = '#ffffff48'
+    ctx.fillRect(0, 0, 256, 5)
+    ctx.strokeStyle = '#6d533837'
+    ctx.lineWidth = 2
+    ctx.strokeRect(5, 5, 246, 246)
+    if (!owner) {
+      ctx.fillStyle = '#192d4828'
+      ctx.fillRect(35, 205, 186, 2)
     }
+    const dark = med ? '#183832' : ny && i % 10 && !mortgage ? '#f5faff' : '#192d48'
+    if (ny) {
+      ctx.fillStyle = '#f5ba36'
+      if (i % 10 === 0) {
+        for (let j = 0; j < 16; j++) {
+          ctx.fillStyle = '#1a293f'
+          ctx.fillRect(j * 16, 46 + 12 * (j % 2), 16, 12)
+        }
+      } else if (!owner) ctx.fillRect(38, 203, 180, 2)
+    }
+    const labels = med
+      ? {}
+      : {
+          0: es ? 'SALIDA' : 'GO',
+          10: es ? 'CÁRCEL' : 'JAIL',
+          20: es ? 'PARQUEO' : 'PARKING',
+          30: es ? 'A PRISIÓN' : 'TO JAIL',
+        }
     const icon =
-      {
-        2: '◆',
-        17: '◆',
-        33: '◆',
-        7: '?',
-        22: '?',
-        36: '?',
-        12: 'ϟ',
-        28: '●',
-        4: '$',
-        38: '$',
-        0: '←',
-        10: '▥',
-        20: 'P',
-        30: '!',
-      }[i] || '⇆'
-    if (!g || g < 3) sign(ctx, icon, 128, 123, 119, 215, dark)
-    if (g >= 3) sign(ctx, String(g - 2).padStart(2, '0'), 128, 45, 38, 190, dark)
+      med && i === 25
+        ? 'M'
+        : med && i === 28
+          ? '≈'
+          : {
+              2: '◆',
+              17: '◆',
+              33: '◆',
+              7: '?',
+              22: '?',
+              36: '?',
+              12: 'ϟ',
+              28: '●',
+              4: '$',
+              38: '$',
+              0: '←',
+              10: '▥',
+              20: 'P',
+              30: '!',
+            }[i] || '⇆'
+    if (!g || g < 3) {
+      ctx.save()
+      ctx.translate(128, 99)
+      if (i >= 20 && i < 30) ctx.rotate(pi)
+      sign(ctx, icon, 0, 26, 73, 210, dark)
+      ctx.restore()
+    }
+    if (g >= 3) {
+      ctx.save()
+      ctx.translate(128, 29)
+      if (i >= 20 && i < 30) ctx.rotate(pi)
+      ctx.fillStyle = '#122941'
+      ctx.beginPath()
+      if (ny) ctx.arc(0, 0, 26, 0, tau)
+      else ctx.roundRect(-37, -23, 74, 46, 16)
+      ctx.fill()
+      sign(ctx, ny ? String(g - 2) : String(g - 2).padStart(2, '0'), 0, 13, 35, 62, '#ffffff')
+      ctx.restore()
+    }
     const words = (labels[i] || s.name).toUpperCase().split(' ')
     if (i >= 20 && i < 30) {
       ctx.translate(256, g >= 3 ? 258 : 346)
       ctx.rotate(pi)
     }
     const cut = words.length > 1 ? Math.ceil(words.length / 2) : 1
-    sign(ctx, words.slice(0, cut).join(' '), 128, g >= 3 ? 113 : 162, g >= 3 ? 35 : 31, 239, dark)
-    sign(ctx, words.slice(cut).join(' '), 128, g >= 3 ? 152 : 196, 32, 235, dark)
+    if (words.length === 1) {
+      sign(ctx, words[0], 128, g >= 3 ? 133 : 179, g >= 3 ? 35 : 31, 239, dark)
+    } else {
+      sign(ctx, words.slice(0, cut).join(' '), 128, g >= 3 ? 113 : 162, g >= 3 ? 35 : 31, 239, dark)
+      sign(ctx, words.slice(cut).join(' '), 128, g >= 3 ? 152 : 196, 32, 235, dark)
+    }
     if (i >= 20 && i < 30) {
       ctx.rotate(-pi)
       ctx.translate(-256, g >= 3 ? -258 : -346)
     }
     if (owner) {
-      ctx.fillStyle = player[owner]?.color || dark
+      const ownerBg = med ? '#183832' : '#122941'
+      ctx.fillStyle = player[owner]?.color || ownerBg
       ctx.fillRect(0, 207, 256, 49)
-      ctx.fillStyle = dark
+      ctx.fillStyle = ownerBg
       ctx.fillRect(53, 207, 150, 49)
     }
     if (i >= 20 && i < 30) {
@@ -153,9 +211,26 @@ function drawTiles(ctx, slots, es) {
     ctx.restore()
   })
 }
-function street(i) {
+function street(i, ny) {
   return sculpt((add, b, s, o, c) => {
-    if (i % 10 === 5) {
+    if (ny && i === 35) {
+      s(0xe9f5ff, 0, 0.15, 0, 0.75, 0.14, 0.125)
+      b(0x4a88cf, -0.05, 0.16, 0, 0.17, 0.045, 0.62)
+      b(0x245490, -0.291, 0.25, 0, 0.105, 0.16, 0.047)
+      for (const j of [-1, 1]) o(navy, 0.016, 0.099, 0.188 * j, 0.168, 0.077, 0.071)
+    } else if (ny && i % 10 === 5) {
+      const taxi = i === 5
+      s(taxi ? 0xffb009 : 0xafc6d3, 0, 0.134, 0, taxi ? 0.56 : 0.746, 0.202, 0.284)
+      s(navy, 0, 0.247, 0, taxi ? 0.312 : 0.72, 0.119, 0.268)
+      b(taxi ? gold : 0xcde0ea, 0, 0.312, 0, taxi ? 0.26 : 0.732, 0.031, 0.265)
+      if (taxi) b(0xfff2d5, 0, 0.353, 0, 0.115, 0.053, 0.086)
+      else for (const x of [-0.24, -0.12, 0, 0.12, 0.24]) b(0x9bafbc, x, 0.252, 0, 0.021, 0.104, 0.28)
+      for (const x of [-0.165, 0.165]) o(navy, x, 0.06, 0.141, 0.126, 0.126, 0.04)
+    } else if (ny && i === 28) {
+      c(0x829eb2, 0, 0.172, 0, 0.337, 0.325, 0.337)
+      c(gold, 0, 0.291, 0, 0.353, 0.048, 0.353)
+      o(0xbcd2dc, 0, 0.332, 0, 0.338, 0.132, 0.338)
+    } else if (i % 10 === 5) {
       s(0x30445c, 0, 0.13, 0, 0.69, 0.24, 0.26)
       b(gold, 0, 0.19, 0.133, 0.55, 0.059, 0.02)
       c(navy, 0.21, 0.29, 0, 0.1, 0.17, 0.1)
@@ -236,7 +311,7 @@ function createTrail(scene) {
   }
 }
 const pieceScale = (n) => (n > 4 ? 0.295 : n > 1 ? 0.38 : 0.67)
-export function createBoard(host, prefs, inspect, fail) {
+export function createBoard(host, prefs, inspect, fail, sound) {
   const renderer = new T.WebGLRenderer({
     alpha: true,
     antialias: true,
@@ -279,17 +354,19 @@ export function createBoard(host, prefs, inspect, fail) {
     } else host.prepend(canvas)
     refresh()
   }
-  const ny = GameConfig.edition === 'nyc'
+  const ny = GameConfig.edition === 'nyc',
+    med = GameConfig.edition === 'medellin'
   const base = sculpt((add, b, s) => {
     s(navy, 0, -0.42, 0, 12.16, 0.65, 12.16)
     s(gold, 0, -0.235, 0, 12.1, 0.11, 12.1)
-    s(0x203f52, 0, -0.14, 0, 12.07, 0.17, 12.07)
+    s(med ? 0x164d40 : ny ? 0xffbe30 : 0x203f52, 0, -0.14, 0, 12.07, 0.17, 12.07)
     for (let i = 0; i < 40; i++) {
       const { x, z, width, angle } = tile(i)
-      add('soft', 0xcda976, x, -0.022, z, width - 0.025, 0.15, 1.375, 0, angle)
+      add('soft', ny ? 0x607c98 : 0xcda976, x, -0.022, z, width - 0.025, 0.15, 1.375, 0, angle)
     }
   })
-  const city = district(ny)
+  const city = med ? valley() : district(ny),
+    local = med ? valleyMotion(scene) : null
   const studio = lighting(renderer, scene, camera, showcase, city)
   scene.add(base, city)
   const sky = new T.HemisphereLight(0xfff7ed, 0xb1c6ff, 1.65),
@@ -327,32 +404,25 @@ export function createBoard(host, prefs, inspect, fail) {
     surfaces.push(plate)
     lot.add(plate)
     if (square[i].groupNumber < 3) {
-      const detail = street(i)
+      const detail = med && [0, 5, 15, 25, 35].includes(i) ? paisaStreet(i) : street(i, ny)
+      if (med && i === 25) detail.position.y = 0.172
       detail.position.z = -0.46
       lot.add(detail)
     }
   }
-  const roadPath = new T.CurvePath()
-  // Four tangent arcs join the straights around the district.
-  for (let i = 0; i < 4; i++) {
-    const a = (i * pi) / 2
-    const corner = (u, v) =>
-      new T.Vector3(Math.cos(a) * u + Math.sin(a) * v, 0, Math.cos(a) * v - Math.sin(a) * u)
-    roadPath.add(new T.LineCurve3(corner(-3.84, 4.24), corner(3.84, 4.24)))
-    roadPath.add(
-      new T.CubicBezierCurve3(
-        corner(3.84, 4.24),
-        corner(4.061, 4.24),
-        corner(4.24, 4.061),
-        corner(4.24, 3.84),
-      ),
-    )
-  }
-  const cars = [gold, 0xe86047, 0x8fceff, 0xfff1ce].map((color) => {
+  const roadPath = circuit()
+  const cars = (
+    ny ? [0xffad00, 0xffbe11, 0xffad00, 0xffc31b] : [gold, 0xe86047, 0x8fceff, 0xfff1ce]
+  ).map((color) => {
     const car = sculpt((add, b, s) => {
       s(color, 0, 0.095, 0, 0.36, 0.14, 0.17)
       s(navy, 0, 0.181, 0, 0.21, 0.08, 0.16)
       b(color, 0, 0.223, 0, 0.148, 0.014, 0.14)
+      if (ny) {
+        b(0xffde86, 0, 0.25, 0, 0.074, 0.044, 0.075)
+        for (let j of [-1, 1])
+          for (let x of [-0.084, 0, 0.084]) b(navy, x, 0.124, j * 0.086, 0.042, 0.037, 0.009)
+      }
       for (const j of [-1, 1]) {
         b(0xffde86, 0.176, 0.105, j * 0.049, 0.015, 0.045, 0.041)
         b(0xf13c44, -0.176, 0.105, j * 0.049, 0.015, 0.036, 0.048)
@@ -365,10 +435,19 @@ export function createBoard(host, prefs, inspect, fail) {
   const decks = ['deck-cc', 'deck-chance'].map((id, i) => {
     const deck = sculpt((add, b, s) => {
       s(0xffefc4, 0, 0.104, 0, 0.65, 0.2, 0.96)
-      b(i ? 0xec7245 : 0x138ca5, 0, 0.216, 0, 0.64, 0.025, 0.95)
+      b(med ? (i ? 0xcb4b36 : 0x164d40) : i ? 0xec7245 : 0x138ca5, 0, 0.216, 0, 0.64, 0.025, 0.95)
     })
     const icon = top(
-      texture(128, (ctx) => sign(ctx, i ? '?' : '◆', 64, 102, 113, 108, 'white')),
+      texture(128, (ctx) => {
+        if (med) {
+          ctx.fillStyle = i ? '#cb4b36' : '#164d40'
+          ctx.fillRect(0, 0, 128, 128)
+          sign(ctx, i ? 'QUÉ' : 'LA', 64, 53, 45, 120, '#ffdf64')
+          sign(ctx, i ? 'VUELTA' : 'VACA', 64, 107, 47, 124, 'white')
+          return
+        }
+        sign(ctx, i ? '?' : '◆', 64, 102, 113, 108, 'white')
+      }),
       0.42,
       0.47,
     )
@@ -430,6 +509,9 @@ export function createBoard(host, prefs, inspect, fail) {
     }
     dirty = true
   }
+  function clearHover() {
+    hover(null)
+  }
   const pieces = new Map(),
     focus = new T.Vector3(),
     target = { x: 0, z: 0, k: 1 }
@@ -456,12 +538,18 @@ export function createBoard(host, prefs, inspect, fail) {
   const intro = { progress: 1 }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const motion = () => !reduced.matches && prefs.speed !== 3
+  const viewport = new T.Vector2()
   function refresh() {
+    if (disposed) return
     const quality = prefs.quality || (low ? 1 : innerWidth < 760 ? 2 : 3)
-    renderer.setPixelRatio(Math.min(devicePixelRatio, [1, 1, 1.4, 1.7, 2][quality]))
+    const ratio = Math.min(devicePixelRatio, [1, 1, 1.4, 1.7, 2][quality])
     const size = exhibit ? canvas.parentElement.clientWidth || 240 : 0
-    renderer.setSize(size || host.clientWidth || 1, size || host.clientHeight || 1)
-    studio.refresh(quality, prefs.sky)
+    const width = size || host.clientWidth || 1
+    const height = size || host.clientHeight || 1
+    renderer.getSize(viewport)
+    if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio)
+    if (viewport.x !== width || viewport.y !== height) renderer.setSize(width, height)
+    if (!exhibit) studio.refresh(quality, prefs.sky)
     renderer.shadowMap.enabled = quality >= 3
     if (sun.shadow.mapSize.width !== (quality === 4 ? 2048 : 1024)) {
       sun.shadow.mapSize.setScalar(quality === 4 ? 2048 : 1024)
@@ -474,7 +562,7 @@ export function createBoard(host, prefs, inspect, fail) {
     sun.color.set([0xffdeb0, 0xfff9ee, 0x92bcff][prefs.sky])
     sun.intensity = [2.2, 2.05, 1.32][prefs.sky]
     city.material.emissive.set(prefs.sky === 2 ? 0x101328 : 0)
-    dice.forEach((d) => d.material.color.set([0xffffff, 0xffe5bb, 0x4fce99, 0x665f89][prefs.dice]))
+    dice.forEach((d) => d.finish(prefs.dice))
     cars.forEach((c) => (c.visible = quality > 1))
     document.body.dataset.sky = prefs.sky
     camera.aspect = host.clientWidth / Math.max(host.clientHeight, 1)
@@ -482,6 +570,7 @@ export function createBoard(host, prefs, inspect, fail) {
     dirty = true
   }
   function sync() {
+    if (drag !== null && !exhibit && !canRoll()) cancelGrab()
     const slots = square.slice(0, 40)
     const key =
       slots.map((s) => [s.owner, s.house, +s.mortgage].join('.')).join('/') +
@@ -490,15 +579,19 @@ export function createBoard(host, prefs, inspect, fail) {
     if (key !== stamp) {
       stamp = key
       dirty = true
-      drawTiles(atlas.image.getContext('2d'), slots, es())
+      drawTiles(atlas.image.getContext('2d'), slots, es(), ny, med)
       atlas.needsUpdate = true
       lots.forEach((lot, i) => {
         const level = slots[i].house
         if (level === lot.userData.level) return
         lot.userData.level = level
-        if (lot.userData.house) lot.remove(lot.userData.house)
+        if (lot.userData.house) {
+          gsap.killTweensOf(lot.userData.house.scale)
+          lot.remove(lot.userData.house)
+          lot.userData.house = null
+        }
         if (level) {
-          if (!cache.has(level)) cache.set(level, building(level, ny))
+          if (!cache.has(level)) cache.set(level, med ? paisaBuilding(level) : building(level, ny))
           const house = cache.get(level).clone()
           house.position.z = -0.46
           lot.add(house)
@@ -569,6 +662,7 @@ export function createBoard(host, prefs, inspect, fail) {
       .add(aim)
     camera.lookAt(aim)
   }
+  let lastLocal = 0
   function tick(time) {
     if (disposed) return
     try {
@@ -588,7 +682,12 @@ export function createBoard(host, prefs, inspect, fail) {
       } else if (
         !document.hidden &&
         (dirty ||
-          (motion() && (!playing || cars[0].visible || gsap.globalTimeline.getChildren().length)) ||
+          local?.active?.() ||
+          (motion() &&
+            (!playing ||
+              cars[0].visible ||
+              (med && time - lastLocal >= 66) ||
+              gsap.globalTimeline.getChildren().length)) ||
           active ||
           gsap.isTweening(target))
       ) {
@@ -610,6 +709,7 @@ export function createBoard(host, prefs, inspect, fail) {
           if (!car.visible) return
           const u = ((motion() ? time * 0.000028 : 0) + i * 0.25) % 1
           roadPath.getPoint(u, car.position)
+          car.position.y = 0.019
           const dir = roadPath.getTangent(u)
           car.rotation.y = Math.atan2(-dir.z, dir.x)
         })
@@ -619,6 +719,8 @@ export function createBoard(host, prefs, inspect, fail) {
           shade.material.opacity = 0.78 / (1 + Math.max(0, y - 0.56) * 2)
           shade.scale.setScalar(0.86 + y * 0.21)
         })
+        local?.tick(time, motion(), sound)
+        lastLocal = time
         studio.draw()
         dirty = false
       }
@@ -685,6 +787,7 @@ export function createBoard(host, prefs, inspect, fail) {
   function event(type, p, n) {
     dirty = true
     if (!playing) return
+    if (type === 'flowers' && motion()) local?.event(type)
     if (type === 'turn') reset()
     const actor = pieces.get(p)
     if (actor && ['win', 'purchase', 'build', 'jail', 'mortgage', 'sell', 'auction'].includes(type))
@@ -732,6 +835,7 @@ export function createBoard(host, prefs, inspect, fail) {
     dice.forEach((d, i) => {
       const [rx, rz] = rotations[i ? b : a],
         state = { t: 0 }
+      const release = d.position.clone().sub(new T.Vector3(i ? 0.575 : -0.575, 0.563, 0))
       const start = d.quaternion.clone()
       const end = new T.Quaternion().setFromEuler(new T.Euler((rx * pi) / 2, 0, (rz * pi) / 2))
       const axis = new T.Vector3(i ? 1 : -1, 0.25 + strength, i ? -0.63 : -0.87).normalize()
@@ -768,12 +872,13 @@ export function createBoard(host, prefs, inspect, fail) {
             d.quaternion.premultiply(spin.setFromAxisAngle(axis, turns * tau * u))
             // The support height of a rounded cube varies with its rotation.
             up.set(0, 1, 0).applyQuaternion(inverse.copy(d.quaternion).invert())
-            const clearance = 0.093 + 0.347 * (Math.abs(up.x) + Math.abs(up.y) + Math.abs(up.z))
+            const clearance = bevel + (0.44 - bevel) * (Math.abs(up.x) + Math.abs(up.y) + Math.abs(up.z))
             d.position.set(
               (i ? 1 : -1) * (0.575 + 0.38 * Math.sin(pi * t)),
               0.123 + clearance + h * (1 + 0.2 * strength),
               (i ? 1 : -1) * Math.sin(t * tau) * 0.72,
             )
+            d.position.addScaledVector(release, Math.max(0, 1 - t / 0.55) ** 2)
             dirty = true
           },
         },
@@ -790,7 +895,7 @@ export function createBoard(host, prefs, inspect, fail) {
       path = route(start, steps),
       timeline = gsap.timeline({ paused: true })
     const count = path.length - 1
-    if (!count) return timeline.to({}, { duration: 0.01 })
+    if (!obj || !count) return timeline.to({}, { duration: 0.01 })
     const group = player
       .slice(1, pcount + 1)
       .filter((q) => q.jail === p.jail && q.position === p.position)
@@ -821,6 +926,7 @@ export function createBoard(host, prefs, inspect, fail) {
     const follow = !motion() || prefs.camera === 2 ? 0 : prefs.camera === 1 ? 0.19 : 1
     const point = new T.Vector3(),
       direction = new T.Vector3()
+    let coffee = med && steps > 0 ? path.indexOf(0, 1) : -1
     let step = -1,
       previousYaw = -0.5
     return timeline.to(state, {
@@ -837,6 +943,13 @@ export function createBoard(host, prefs, inspect, fail) {
         const ramp = (t) => (t < 0.1 ? t * t * 5 : t > 0.9 ? 0.9 - (1 - t) ** 2 * 5 : t - 0.05)
         const travel = ramp(u) / 0.9,
           phase = travel * count
+        if (coffee > 0 && phase >= coffee) {
+          coffee = -1
+          if (motion()) {
+            local.event('coffee')
+            sound('coffee')
+          }
+        }
         curve.getPoint(travel, point)
         curve.getTangent(travel, direction)
         const yaw = Math.atan2(-direction.z, direction.x)
@@ -872,55 +985,93 @@ export function createBoard(host, prefs, inspect, fail) {
     })
   }
   const ray = new T.Raycaster()
+  const pointer = new T.Vector2(),
+    origin = new T.Vector3(),
+    hit = new T.Vector3()
+  const grabPlane = new T.Plane(new T.Vector3(0, 1, 0), -0.563)
+  const offset = new T.Vector3()
   function pick(e) {
     const r = canvas.getBoundingClientRect()
     ray.setFromCamera(
       new T.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2),
       camera,
     )
-    return ray.intersectObjects([...surfaces, ...dice], false)[0]?.object
+    // Include recessed pips and keep at least a finger-sized target on small screens.
+    const picked = ray.intersectObjects(dice, true)[0]?.object
+    if (picked) return dice.includes(picked) ? picked : picked.parent
+    if (e.pointerType !== 'mouse') {
+      for (const d of dice) {
+        const pos = d.position.clone().project(camera)
+        if (
+          Math.hypot(
+            e.clientX - r.left - ((pos.x + 1) * r.width) / 2,
+            e.clientY - r.top - ((1 - pos.y) * r.height) / 2,
+          ) < 26
+        )
+          return d
+      }
+    }
+    return ray.intersectObjects(surfaces, false)[0]?.object
   }
   canvas.onpointerdown = (e) => {
-    if (exhibit) {
-      drag = e.pointerId
-      canvas.setPointerCapture(drag)
-      return
-    }
-    if (
-      !playing ||
-      GameState.walking ||
-      drag !== null ||
-      e.button !== 0 ||
-      !document.getElementById('control').offsetWidth
-    )
-      return
-    const obj = pick(e)
-    if (dice.includes(obj) && canRoll()) {
-      drag = e.pointerId
+    if (drag !== null || e.button !== 0 || !e.isPrimary) return
+    pointer.set(e.clientX, e.clientY)
+    if (!exhibit) {
+      if (!playing || GameState.walking) return
+      const obj = pick(e)
+      if (!dice.includes(obj)) {
+        if (obj && document.getElementById('control').offsetWidth) inspect(obj.userData.index)
+        return
+      }
+      if (!canRoll() || !ray.ray.intersectPlane(grabPlane, origin)) return
+      impulse = 0
       dice.forEach((d, i) => grabbed[i].copy(d.quaternion))
-      canvas.setPointerCapture(drag)
-    } else if (dice.includes(obj)) return
-    else if (obj) inspect(obj.userData.index)
+    }
+    e.preventDefault()
+    drag = e.pointerId
+    canvas.setPointerCapture(drag)
+    canvas.style.cursor = 'grabbing'
   }
   canvas.onpointermove = (e) => {
-    if (exhibit) {
-      if (drag === e.pointerId) spin += e.movementX * 0.026
-      return
-    }
     if (drag === e.pointerId) {
-      impulse = Math.min(1, impulse + Math.hypot(e.movementX, e.movementY) / 140)
-      dice.forEach((d) => {
-        d.position.y = 0.84
-        d.rotation.x += e.movementY * 0.02
-        d.rotation.z += e.movementX * 0.02
-        dirty = true
+      const dx = e.clientX - pointer.x,
+        dy = e.clientY - pointer.y
+      pointer.set(e.clientX, e.clientY)
+      if (exhibit) {
+        spin += dx * 0.026
+        return
+      }
+      const r = canvas.getBoundingClientRect()
+      ray.setFromCamera(
+        new T.Vector2(
+          ((e.clientX - r.left) / r.width) * 2 - 1,
+          1 - ((e.clientY - r.top) / r.height) * 2,
+        ),
+        camera,
+      )
+      if (!ray.ray.intersectPlane(grabPlane, hit)) return
+      offset.copy(hit).sub(origin)
+      // Soft bounds keep both dice inside the tray and away from the card decks.
+      offset.set(0.86 * Math.tanh(offset.x / 0.86), 0, 1.05 * Math.tanh(offset.z / 1.05))
+      impulse = Math.min(1, impulse + Math.hypot(dx, dy) / Math.min(145, r.width * 0.33))
+      dice.forEach((d, i) => {
+        d.position.set(
+          (i ? 1 : -1) * (0.575 + 0.1 * impulse) + offset.x,
+          0.94 + impulse * 0.41,
+          offset.z,
+        )
+        d.rotateOnWorldAxis(xAxis, dy * 0.019)
+        d.rotateOnWorldAxis(zAxis, -dx * 0.019)
       })
-    } else if (playing && e.pointerType === 'mouse') {
+      dirty = true
+    } else if (!exhibit && drag === null && playing && e.pointerType === 'mouse') {
       const obj = pick(e)
       hover(obj?.userData.index)
       canvas.style.cursor = dice.includes(obj) && canRoll() ? 'grab' : obj ? 'pointer' : 'default'
     }
   }
+  const xAxis = new T.Vector3(1, 0, 0),
+    zAxis = new T.Vector3(0, 0, 1)
   canvas.onpointerleave = () => hover(null)
   function canRoll() {
     return (
@@ -935,29 +1086,35 @@ export function createBoard(host, prefs, inspect, fail) {
   canvas.onpointerup = (e) => {
     if (drag !== e.pointerId) return
     drag = null
+    canvas.style.cursor = ''
     if (exhibit) return
-    dice.forEach((d) => (d.position.y = 0.563))
     const btn = document.getElementById('nextbutton')
     if (canRoll()) btn.click()
     else cancelGrab()
   }
   function cancelGrab() {
+    canvas.style.cursor = ''
     drag = null
     impulse = 0
     if (!exhibit)
       dice.forEach((d, i) => {
-        d.position.y = 0.563
+        d.position.set(i ? 0.575 : -0.575, 0.563, 0)
         d.quaternion.copy(grabbed[i])
       })
     dirty = true
   }
-  canvas.onpointercancel = (e) => {
+  canvas.onlostpointercapture = canvas.onpointercancel = (e) => {
     if (drag === e.pointerId) cancelGrab()
   }
-  canvas.addEventListener('webglcontextlost', (e) => {
+  function blur() {
+    if (drag !== null) cancelGrab()
+  }
+  window.addEventListener('blur', blur)
+  function contextLost(e) {
     e.preventDefault()
     fail(new Error('WebGL context lost'))
-  })
+  }
+  canvas.addEventListener('webglcontextlost', contextLost)
   const observer = new ResizeObserver(refresh)
   observer.observe(host)
   refresh()
@@ -979,9 +1136,9 @@ export function createBoard(host, prefs, inspect, fail) {
       const { x, z } = tile(i)
       moveCamera(x * 0.42, z * 0.42, 1.4)
       hover(i)
-      gsap.killTweensOf(reset)
+      gsap.killTweensOf([reset, clearHover])
       gsap.delayedCall(1.4, reset)
-      gsap.delayedCall(1.4, () => hover(null))
+      gsap.delayedCall(1.4, clearHover)
     },
     invalidate() {
       dirty = true
@@ -1002,18 +1159,38 @@ export function createBoard(host, prefs, inspect, fail) {
       reset()
     },
     dispose() {
+      if (disposed) return
       disposed = true
       cancelAnimationFrame(frame)
       observer.disconnect()
-      gsap.killTweensOf([target, reset, spark, intro])
+      canvas.removeEventListener('webglcontextlost', contextLost)
+      window.removeEventListener('blur', blur)
+      gsap.killTweensOf([target, reset, clearHover, spark, intro])
+      lots.forEach((lot) => {
+        gsap.killTweensOf(lot.position)
+        if (lot.userData.house) gsap.killTweensOf(lot.userData.house.scale)
+      })
+      decks.forEach((deck) => {
+        gsap.killTweensOf(deck.position)
+        gsap.killTweensOf(deck.rotation)
+      })
+      pieces.forEach((obj) => gsap.killTweensOf(obj.scale))
+      const resources = new Set()
       const clear = (o) => {
-        o.geometry?.dispose()
-        o.material?.map?.dispose()
-        o.material?.dispose()
+        if (o.isInstancedMesh) o.dispose()
+        if (o.geometry) resources.add(o.geometry)
+        for (const material of [].concat(o.material || [])) {
+          if (material.map) resources.add(material.map)
+          resources.add(material)
+        }
       }
       scene.traverse(clear)
       showcase.traverse(clear)
-      cache.forEach(clear)
+      cache.forEach((model) => model.traverse(clear))
+      resources.forEach((resource) => resource.dispose())
+      sun.shadow.dispose()
+      cache.clear()
+      pieces.clear()
       studio.dispose()
       renderer.dispose()
       canvas.remove()

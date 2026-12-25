@@ -2,6 +2,12 @@
 
 El mismo motor de juego admite dos vistas. La ciudad 3D usa Three.js, GSAP y una interfaz HTML. El tablero ligero sigue disponible por doble clic en el archivo original.
 
+## Medellín · De loma en loma
+
+En **Nueva partida** elige **Medellín** en Escenario. La misma dirección recuerda tu elección en el navegador. Para abrir esta edición directamente usa `?edition=medellin`. El modo ligero se abre con `?edition=medellin&light=1`. El menú de idioma permite alternar entre los mensajes paisas y las instrucciones en inglés.
+
+El Metro y las dos cabinas recorren el valle. Pasar por la salida activa el carrito de tintos y completar el primer grupo de un jugador humano lanza pétalos de guayacán. Los sonidos del Metro usan el volumen de ambiente y la campanilla usa efectos. La preferencia de movimiento reducido desactiva las animaciones. El tablero comparte precios, alquileres y acciones de cartas con el clásico. Las victorias de Medellín se registran por separado.
+
 ## Iniciar la ciudad 3D
 
 Usa Node.js 22.12 o posterior y ejecuta desde la raíz del repositorio

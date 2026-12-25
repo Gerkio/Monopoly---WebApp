@@ -6,8 +6,8 @@ body.city {
   --cloud: #faf5e7;
   --pane: #152639;
   --line: #ffffff24;
-  --rail: clamp(200px, 19vw, 304px);
-  --actions: clamp(275px, 23vw, 380px);
+  --rail: clamp(196px, 17.5vw, 282px);
+  --actions: clamp(264px, 21vw, 346px);
   background: radial-gradient(ellipse at 70% 46%, #22525a 0, #122d40 38%, #0a1626 78%) fixed !important;
   font: 15px var(--font-ui);
   font-variant-numeric: tabular-nums;
@@ -548,6 +548,9 @@ body.city::before {
   mask-image: linear-gradient(90deg, transparent, #000 4%, #000 98%, transparent);
 }
 .city[data-phase='play'] .ct-board canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   mask-image: none;
 }
 .city .ct-reward {
@@ -589,9 +592,12 @@ body.city::before {
   padding: 12px 3px;
 }
 .city #sidepanel #nextbutton {
-  font-size: 15px;
-  margin: 4px 0 10px;
-  padding: 12px 4px;
+  font-size: 14px;
+  margin: 3px 0 8px;
+  padding: 9px 4px;
+  min-height: 44px;
+  border-radius: 12px;
+  box-shadow: 0 3px #c47c29;
 }
 .city #sidepanel #resignbutton {
   font-size: 12px;
@@ -733,6 +739,36 @@ body.city::before {
   border-radius: 10px;
   min-height: 44px;
   font-family: var(--font-ui);
+}
+@media (min-width: 981px) {
+  .city[data-phase='play'] .ct-nav {
+    height: 58px;
+  }
+  .city[data-phase='play'] .ct-board {
+    top: 58px;
+  }
+  .city #sidepanel,
+  .city #sidepanel-left {
+    top: 74px;
+  }
+  .city #sp-players,
+  .city #sp-control {
+    padding: 9px;
+  }
+}
+@media (min-width: 981px) and (pointer: fine) {
+  .city[data-phase='play'] .ct-nav .ct-btn {
+    font-size: 13px;
+    padding: 8px 13px;
+    min-height: 38px;
+    border-radius: 10px;
+  }
+  .city #sidepanel #menutable .menu-item {
+    height: 38px;
+  }
+  .city #sidepanel #menutable a {
+    padding-block: 11px;
+  }
 }
 @media (max-width: 980px) {
   .city[data-phase='play'] .ct-board {
@@ -1216,4 +1252,72 @@ body.city::before {
   .city .ct-extras .ct-rank {
     margin: 6px 0;
   }
+}
+
+body.city[data-edition='nyc'] {
+  --aqua: #8edcfb;
+  --amber: #ffc332;
+}
+body.city[data-edition='nyc'][data-sky='0'] {
+  background: radial-gradient(ellipse at 60% 45%, #385780, #172842 54%, #080f21 90%) fixed !important;
+}
+@media (min-width: 981px) {
+  .city[data-phase='play'] .ct-brand:after {
+    content: attr(data-board);
+    color: var(--aqua);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+}
+
+body.city[data-edition='medellin'] {
+  --aqua: #a8edb2;
+  --amber: #ffca46;
+}
+body.city[data-edition='medellin'][data-sky='0'] {
+  background: radial-gradient(ellipse at 61% 45%, #377c63, #143e39 53%, #071d25 94%) fixed !important;
+}
+body.city[data-edition='medellin'] .ct-brand:before {
+  clip-path: polygon(0 95%, 0 68%, 24% 30%, 45% 56%, 69% 12%, 100% 66%, 100% 95%);
+}
+body.city[data-edition='medellin'] #popup.popup-card .card-front {
+  border: 2px solid #d0992c;
+  border-radius: 18px;
+  padding: 18px;
+  box-sizing: border-box;
+  background: linear-gradient(145deg, #fff8df, #ffeccb);
+  color: #173e30;
+}
+
+.city .ct-reward.ct-group-toast {
+  top: clamp(76px, 14vh, 130px);
+  bottom: auto;
+  width: max-content;
+  max-width: 90vw;
+  padding: 9px 16px;
+  font-size: 14px;
+}
+body.city[data-edition='medellin'] #popup.popup-card .card-front div {
+  text-align: center !important;
+  font-size: clamp(16px, 2.2vw, 21px) !important;
+}
+body.city[data-edition='medellin'] #popup.popup-card .card-front img {
+  display: none;
+}
+body.city[data-edition='medellin'] #popup.popup-card .card-front::before {
+  content: 'MEDELLÍN   •   DE LOMA EN LOMA';
+  display: block;
+  font: 750 10px var(--title);
+  letter-spacing: 0.14em;
+  color: #97521e;
+  margin-bottom: 10px;
+}
+@media (max-width: 980px) {
+  .city .ct-reward.ct-group-toast {
+    top: 131px;
+  }
+}
+
+body.city[data-edition='medellin']:lang(en) #popup.popup-card .card-front::before {
+  content: 'MEDELLÍN   •   HILL TO HILL';
 }

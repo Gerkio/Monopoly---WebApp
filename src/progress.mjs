@@ -32,7 +32,18 @@ export function parseProfile(data) {
             ? 1
             : 0
   }
-  for (const k of ['games', 'win', 'auction', 'trade', 'purchase', 'hotel', 'group', 'classic', 'nyc']) {
+  for (const k of [
+    'games',
+    'win',
+    'auction',
+    'trade',
+    'purchase',
+    'hotel',
+    'group',
+    'classic',
+    'nyc',
+    'medellin',
+  ]) {
     const n = data.totals?.[k]
     totals[k] = Number.isSafeInteger(n) && n >= 0 ? n : 0
   }

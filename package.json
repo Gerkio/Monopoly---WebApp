@@ -5,7 +5,7 @@
     "build": "node tools/build.mjs",
     "dev": "npm run build && vite preview --host 127.0.0.1",
     "test": "node tools/unit-tests.js && node --test tools/city.test.mjs",
-    "test:browser": "npm run build && node tools/city-browser.mjs",
+    "test:browser": "npm run build && node tools/city-browser.mjs && node tools/medellin-browser.mjs",
     "test:simulate": "node tools/simulate.mjs"
   },
   "dependencies": {

@@ -65,7 +65,7 @@ try {
   await page.click('.ct-steps .ct-primary')
   await shot('rules')
   await page.click('#start-game-btn')
-  await page.waitForTimeout(1400)
+  await page.waitForTimeout(2350)
   await shot('game')
   await page.evaluate(() => {
     window.calls = 0
@@ -76,7 +76,13 @@ try {
     }
     game.getDie = (i) => (i === 1 ? 1 : 2)
   })
-  await page.click('#nextbutton')
+  const desktop = await page.locator('.ct-board canvas').boundingBox()
+  await page.mouse.move(desktop.x + desktop.width * 0.46, desktop.y + desktop.height * 0.49)
+  await page.mouse.down()
+  await page.mouse.move(desktop.x + desktop.width * 0.56, desktop.y + desktop.height * 0.58, {
+    steps: 6,
+  })
+  await page.mouse.up()
   await page.evaluate(() => {
     game.next()
     roll()
@@ -105,10 +111,24 @@ try {
   await page.click('#nextbutton')
   await page.waitForTimeout(500)
   const board = await page.locator('.ct-board canvas').boundingBox()
-  await page.mouse.move(board.x + board.width * 0.46, board.y + board.height * 0.49)
-  await page.mouse.down()
-  await page.mouse.move(board.x + board.width * 0.6, board.y + board.height * 0.56, { steps: 4 })
-  await page.mouse.up()
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  const touch = (type, x, y) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: x == null ? [] : [{ x: board.x + board.width * x, y: board.y + board.height * y }],
+    })
+  await touch('touchStart', 0.5, 0.5)
+  await touch('touchMove', 0.62, 0.62)
+  await touch('touchCancel')
+  assert.equal(await page.evaluate(() => calls), 1)
+  await touch('touchStart', 0.46, 0.49)
+  await touch('touchMove', 0.51, 0.53)
+  await touch('touchMove', 0.63, 0.6)
+  await page.waitForTimeout(160)
+  await shot('touch-grab')
+  await touch('touchEnd')
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await page.waitForFunction(() => calls === 2 && !GameState.walking)
   assert.deepEqual(await page.evaluate(() => [player[1].money, player[2].money]), [1444, 1496])
   await page.evaluate(() => {
@@ -153,6 +173,10 @@ try {
   await page.click('.ct-steps .ct-primary')
   await page.click('#start-game-btn')
   await page.waitForSelector('#nextbutton')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.waitForTimeout(2400)
+  await shot('new-york')
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => {
     GameConfig.autoRollMs = 0
     __cancelAutoRoll()
@@ -227,6 +251,7 @@ try {
       .dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
   })
   await page.waitForFunction(() => !City.active && !GameState.walking)
+  assert.equal(await page.locator('.ct-modal, .ct-board, .ct-nav, #ct-filter').count(), 0)
   assert.equal(await page.evaluate(() => player[1].position), 3)
   await page.context().setOffline(false)
   await page.evaluate(() => {

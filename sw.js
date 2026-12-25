@@ -45,6 +45,7 @@ const PRECACHE_URLS = [
   "index.html",
   "classicedition.js",
   "newyorkcityedition.js",
+  "medellinedition.js",
   "ai.js",
   "engine.js",
   "players.js",

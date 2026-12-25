@@ -33,7 +33,7 @@ export function cityAudio(prefs) {
     const on = playing && !Sound.isMuted() && !document.hidden
     if (!on) for (const osc of live) osc.stop()
     if (!ambience && on && prefs.ambient) {
-      // Two filtered bands of wind and distant street noise.
+      // Filtered street noise, with an extra crowd band near the pitch.
       const noise = ctx.createBuffer(1, ctx.sampleRate * 6, ctx.sampleRate)
       const data = noise.getChannelData(0)
       let state = 42
@@ -46,7 +46,7 @@ export function cityAudio(prefs) {
       source.loop = true
       ambience = ctx.createGain()
       ambience.gain.value = 0
-      for (const frequency of [135, 490]) {
+      for (const frequency of GameConfig.edition === 'medellin' ? [210, 480, 870] : [135, 490]) {
         const filter = ctx.createBiquadFilter()
         filter.type = 'bandpass'
         filter.frequency.value = frequency
@@ -66,6 +66,7 @@ export function cityAudio(prefs) {
     mix()
   }
   function event(type) {
+    if (type === 'metro' && (!playing || !prefs.ambient)) return
     if (type === 'turn') {
       playing = true
       ctx = Sound.ensureCtx()
@@ -77,13 +78,17 @@ export function cityAudio(prefs) {
     }
     if (type === 'build' || type === 'bid') note(225, 115, 0.16, prefs.fx * 0.025, 0, 'triangle')
     const chord = {
+      coffee: [1318, 1976],
+      metro: [988, 740, 988],
       win: [392, 493.88, 587, 784, 988],
       trade: [494, 659],
       release: [523, 784],
       mortgage: [440, 294],
       sell: [523, 392],
     }
-    chord[type]?.forEach((f, i) => note(f, f * 1.005, 0.48, prefs.fx * 0.023, i * 0.093))
+    chord[type]?.forEach((f, i) =>
+      note(f, f * 1.005, 0.48, type === 'metro' ? prefs.ambient * 0.008 : prefs.fx * 0.023, i * 0.093),
+    )
   }
   document.addEventListener('click', click)
   document.addEventListener('visibilitychange', mix)

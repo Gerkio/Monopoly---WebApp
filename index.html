@@ -51,7 +51,7 @@
 	<script type="text/javascript">
 		(function () {
 			var V = '20260530a';
-			var EDITIONS = { classic: 'classicedition.js', nyc: 'newyorkcityedition.js' };
+			var EDITIONS = { classic: 'classicedition.js', nyc: 'newyorkcityedition.js', medellin: 'medellinedition.js' };
 			var edition = null;
 			try {
 				var m = /[?&]edition=([^&#]+)/.exec(window.location.search);
@@ -61,6 +61,7 @@
 			if (!EDITIONS[edition]) edition = 'classic';
 			window.GameConfig = window.GameConfig || {};
 			window.GameConfig.edition = edition;
+			if (edition === 'medellin') document.write('<script type="text/javascript" src="' + EDITIONS.classic + '?v=' + V + '"><\/script>');
 			document.write('<script type="text/javascript" src="' + EDITIONS[edition] + '?v=' + V + '"><\/script>');
 		})();
 	</script>
@@ -532,6 +533,7 @@
 						<select id="edition-select" class="setup-dropdown-select" data-i18n-title="setup.editionTitle" title="Pick a board layout. Reloads the page.">
 							<option value="classic" data-i18n="setup.editionClassic">Classic</option>
 							<option value="nyc" data-i18n="setup.editionNYC">New York City</option>
+							<option value="medellin" data-i18n="setup.editionMedellin">Medellín</option>
 						</select>
 					</label>
 					<label class="setup-dropdown-field">

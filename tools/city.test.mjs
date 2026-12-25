@@ -1,9 +1,12 @@
+import { valley, valleyMotion, paisaBuilding, paisaStreet } from './../src/medellin.js'
+import { Scene } from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Vector3, Euler } from 'three'
+import { die } from '../src/dice.js'
+import { Vector3, Euler, Raycaster } from 'three'
 import { tile, seat, faces, rotations, route } from '../src/layout.mjs'
 import { session, parseProfile, level } from '../src/progress.mjs'
-import { token, building, district } from '../src/models.js'
+import { token, building, district, circuit } from '../src/models.js'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 test('40 tiles, eight seats, both directions and all sums', () => {
@@ -113,4 +116,132 @@ test('hotel adds five construction costs to player and AI valuations', () => {
   const worker = { self: {} }
   runInNewContext(readFileSync('ai-worker.js', 'utf8'), worker)
   assert.equal(worker.netWorth({ players: [{ idx: 1, money: 100 }], squares: square }, 1), 410)
+})
+
+test('road sections meet at the same point with continuous tangents', () => {
+  for (const radius of [3.77, 4.13, 4.273, 4.475]) {
+    const { curves } = circuit(radius)
+    curves.forEach((segment, i) => {
+      const next = curves[(i + 1) % curves.length]
+      assert.ok(segment.getPoint(1).distanceTo(next.getPoint(0)) < 1e-6)
+      assert.ok(segment.getTangent(1).dot(next.getTangent(0)) > 0.99999)
+    })
+  }
+})
+test('die has recessed dots on all six faces and no holes or raised pips', () => {
+  const d = die()
+  for (let n = 1; n <= 6; n++) {
+    const [x, z] = rotations[n]
+    d.rotation.set((x * Math.PI) / 2, 0, (z * Math.PI) / 2)
+    d.updateMatrixWorld()
+    let count = 0
+    for (const a of [-0.211, 0, 0.211])
+      for (const b of [-0.211, 0, 0.211]) {
+        const [hit] = new Raycaster(new Vector3(a, 2, b), new Vector3(0, -1, 0)).intersectObject(d)
+        assert.ok(hit && hit.point.y > 0.4 && hit.point.y < 0.441)
+        if (hit.point.y < 0.42) count++
+      }
+    assert.equal(count, n)
+  }
+})
+
+test('Medellin keeps the classic actions and has localized text for every card and tile', () => {
+  const ctx = { GameConfig: {} }
+  ctx.window = ctx
+  ctx.t = (key) => ctx.GameConfig.strings.es[key]
+  const loadFile = (name) => runInNewContext(readFileSync(name + '.js', 'utf8'), ctx)
+  loadFile('edition-common')
+  loadFile('classicedition')
+  const actions = [...ctx.communityChestCards, ...ctx.chanceCards].map((c) => c.action)
+  const values = () =>
+    JSON.stringify(
+      ctx.square.map((s) => [
+        s.price,
+        s.groupNumber,
+        s.baserent,
+        s.rent1,
+        s.rent2,
+        s.rent3,
+        s.rent4,
+        s.rent5,
+        s.houseprice,
+      ]),
+    )
+  const classic = values()
+  loadFile('medellinedition')
+  assert.equal(values(), classic)
+  assert.equal(ctx.square.length, 40)
+  assert.equal(ctx.square[24].name, 'La 33')
+  assert.equal(ctx.square[15].name, 'Tranvía')
+  const cards = [...ctx.communityChestCards, ...ctx.chanceCards]
+  assert.equal(cards.length, 32)
+  cards.forEach((card, i) => {
+    assert.equal(card.action, actions[i])
+    assert.ok(card.text.length > 10)
+    assert.ok(ctx.GameConfig.strings.en[(i < 16 ? 'cc.' : 'chance.') + (i % 16)].length > 10)
+  })
+})
+test('Medellin vehicles move, freeze and keep finite transforms', () => {
+  const scene = new Scene()
+  const local = valleyMotion(scene)
+  scene.add(valley(), ...[0, 5, 15, 25, 35].map(paisaStreet), ...[1, 2, 3, 4, 5].map(paisaBuilding))
+  for (const o of scene.children) assert.ok(o.geometry.attributes.position.array.every(Number.isFinite))
+  const frame = (time, motion) => {
+    local.tick(time, motion, () => {})
+    scene.updateMatrixWorld(true)
+    return scene.children.slice(0, 3).map((o) => o.position.x)
+  }
+  assert.notDeepEqual(frame(0, true), frame(1500, true))
+  assert.deepEqual(frame(0, false), frame(2000, false))
+})
+test('Medellin victory preserves the two original edition achievement', () => {
+  const h = { money: 1500, human: true },
+    p = parseProfile({ version: 1, xp: 0, totals: { nyc: 1 } })
+  session(p, [h], 'medellin', false).event('win', h)
+  assert.equal(p.totals.medellin, 1)
+  assert.equal(p.totals.nyc, 1)
+  assert.equal(p.badges[6], undefined)
+})
+test('i18n falls back to GameConfig.strings.en for edition-only keys', () => {
+  const ctx = {
+    GameConfig: { strings: { es: {}, en: { 'med.only': 'Only EN {x}' } } },
+    localStorage: { getItem: () => 'es', setItem: () => {} },
+    document: {
+      documentElement: { lang: '' },
+      body: { setAttribute: () => {} },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    },
+  }
+  ctx.window = ctx
+  runInNewContext(readFileSync('i18n.js', 'utf8'), ctx)
+  ctx.I18N.set('es')
+  assert.equal(ctx.t('med.only', { x: 42 }), 'Only EN 42')
+})
+test('Medellin includes localized popup.needForProperty and alert.doubleGo', () => {
+  const ctx = { GameConfig: {} }
+  ctx.window = ctx
+  const loadFile = (name) => runInNewContext(readFileSync(name + '.js', 'utf8'), ctx)
+  loadFile('edition-common')
+  loadFile('classicedition')
+  loadFile('medellinedition')
+  assert.ok(ctx.GameConfig.strings.es['popup.needForProperty']?.includes('{place}'))
+  assert.ok(ctx.GameConfig.strings.es['alert.doubleGo']?.includes('$400'))
+})
+test('valleyMotion chimes only on sequential station advance and tracks active bursts', () => {
+  const scene = new Scene()
+  const local = valleyMotion(scene)
+  const chimes = []
+  const chime = (name) => chimes.push(name)
+  // Step period: PI / 0.39 s ~= 8055 ms; first stop transitions around t = 4028 ms.
+  local.tick(0, true, chime) // station = 0
+  assert.equal(chimes.length, 0)
+  assert.equal(local.active(), false)
+  local.tick(4500, true, chime) // station = 1 (sequential)
+  assert.deepEqual(chimes, ['metro'])
+  local.tick(30000, true, chime) // large jump (background tab return)
+  assert.deepEqual(chimes, ['metro'])
+  local.event('flowers')
+  local.tick(performance.now() + 100, true, chime)
+  assert.equal(local.active(), true)
 })

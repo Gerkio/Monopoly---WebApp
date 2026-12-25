@@ -6,8 +6,10 @@ import assert from 'node:assert/strict'
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' })
 try {
   const page = await browser.newPage()
-  for (const edition of ['classic', 'nyc']) {
+  let baseline
+  for (const edition of ['classic', 'nyc', 'medellin']) {
     await page.goto(pathToFileURL('index.html').href + '?edition=' + edition)
+    assert.equal(await page.evaluate(() => GameConfig.edition), edition)
     const results = await page.evaluate(() => {
       const noop = () => {}
       const results = { completed: 0, turns: 0, limit: [], stalled: [] }
@@ -85,6 +87,8 @@ try {
       }
       return results
     })
+    if (edition === 'classic') baseline = results
+    if (edition === 'medellin') assert.deepEqual(results, baseline)
     console.log(edition, results)
     assert.deepEqual(results.stalled, [])
     assert.ok(results.turns >= 1000)

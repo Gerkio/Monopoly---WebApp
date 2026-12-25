@@ -384,6 +384,7 @@ var I18N = (function () {
 			'setup.editionLabel': 'Board edition:',
 			'setup.editionTitle': 'Pick a board layout. Switching reloads the page.',
 			'setup.editionClassic': 'Classic',
+			'setup.editionMedellin': 'Medellín',
 			'setup.editionNYC': 'New York City',
 
 			// Setup presets
@@ -792,6 +793,7 @@ var I18N = (function () {
 			'setup.editionLabel': 'Edición del tablero:',
 			'setup.editionTitle': 'Elige el tablero. Cambiarlo recargará la página.',
 			'setup.editionClassic': 'Clásica',
+			'setup.editionMedellin': 'Medellín',
 			'setup.editionNYC': 'Nueva York',
 
 			// Setup presets
@@ -867,9 +869,10 @@ var I18N = (function () {
 	}
 
 	function t(key, vars) {
-		var entry = (dict[lang] && dict[lang][key]);
+		var local = window.GameConfig?.strings?.[lang];
+		var entry = local?.[key] ?? dict[lang]?.[key];
 		if (typeof entry !== 'string') {
-			entry = (dict.en && dict.en[key]);
+			entry = window.GameConfig?.strings?.en?.[key] ?? (dict.en && dict.en[key]);
 		}
 		if (typeof entry !== 'string') {
 			return key;
